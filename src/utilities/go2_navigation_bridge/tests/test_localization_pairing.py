@@ -108,7 +108,7 @@ class PairingTest(unittest.TestCase):
         self.assertIsNotNone(p.select(10_050_000_000, vehicle))
         for tick in (10_100_000_000, 10_300_000_000, 10_500_000_000):
             self.assertEqual(p.select(tick, vehicle).odom.stamp_ns, 10_000_000_000)
-        g = NavigationGate('stack')
+        g = NavigationGate('stack', limits=(.2,.1,.1))
         g.goal(); g.locomotion(True, 20.); g.planner_active(True, 20.)
         for key in ('imu', 'lidar', 'odom', 'tf', 'path', 'stop'):
             g.observe(key, True, 20.)

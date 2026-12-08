@@ -11,6 +11,7 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.event_handler import PublisherEventCallbacks, SubscriptionEventCallbacks
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import QoSProfile
 from rclpy.qos import ReliabilityPolicy
@@ -27,6 +28,7 @@ from .bounded_time_alignment import finite_imu_fields
 from .imu_alignment import GravityAlignment
 from .imu_cdr import ImuCdr
 from .point_records import PointRecords
+from .relay_diagnostics import RelayDiagnostics
 from .time_alignment import AlignmentConfig
 from .time_alignment import SensorTimeAlignment
 
@@ -88,6 +90,22 @@ class Repuber(Node):
         def param(name, default):
             return self.declare_parameter(name, default).value
 
+        diagnostics_enabled = param('input_diagnostics_enabled', False)
+        diagnostics_period = param('input_diagnostics_period_s', 1.0)
+        if type(diagnostics_enabled) is not bool:
+            raise ValueError('input_diagnostics_enabled must be boolean')
+        if (type(diagnostics_period) not in (int, float)
+                or not np.isfinite(diagnostics_period) or not .5 <= diagnostics_period <= 10.):
+            raise ValueError('input_diagnostics_period_s must be .5..10 seconds')
+        self.input_diagnostics = RelayDiagnostics(diagnostics_period) if diagnostics_enabled else None
+        def measured(name, callback):
+            return self.input_diagnostics.wrap(name, callback) if self.input_diagnostics else callback
+
+        # Default events only log incompatibility warnings, but add waitables to
+        # every 250 Hz executor pass. Sample validation/clock guards stay intact.
+        sub_events = SubscriptionEventCallbacks(use_default_callbacks=False)
+        pub_events = PublisherEventCallbacks(use_default_callbacks=False)
+
         imu_depth = param('imu_subscription_depth', 64)
         if type(imu_depth) is not int or imu_depth < 1:
             raise ValueError('imu_subscription_depth must be positive integer')
@@ -98,25 +116,30 @@ class Repuber(Node):
         self.imu_sub = self.create_subscription(
             Imu,
             param('raw_imu_topic', '/utlidar/imu'),
-            self.imu_callback,
+            measured('imu', self.imu_callback),
             QoSProfile(depth=imu_depth, reliability=ReliabilityPolicy.BEST_EFFORT),
             raw=self.imu_transport_mode == 'projected_cdr',
+            event_callbacks=sub_events,
         )
         self.cloud_sub = self.create_subscription(
             PointCloud2,
             param('raw_cloud_topic', '/utlidar/cloud'),
-            self.cloud_callback,
+            measured('cloud', self.cloud_callback),
             qos_profile_sensor_data,
+            event_callbacks=sub_events,
         )
 
         self.imu_raw_pub = self.create_publisher(
-            Imu, param('raw_imu_output_topic', '/utlidar/transformed_raw_imu'), 50
+            Imu, param('raw_imu_output_topic', '/utlidar/transformed_raw_imu'), 50,
+            event_callbacks=pub_events,
         )
         self.imu_pub = self.create_publisher(
-            Imu, param('legacy_imu_output_topic', '/utlidar/transformed_imu'), 50
+            Imu, param('legacy_imu_output_topic', '/utlidar/transformed_imu'), 50,
+            event_callbacks=pub_events,
         )
         self.cloud_pub = self.create_publisher(
-            PointCloud2, param('cloud_topic', '/utlidar/transformed_cloud'), 50
+            PointCloud2, param('cloud_topic', '/utlidar/transformed_cloud'), 50,
+            event_callbacks=pub_events,
         )
 
         self.imu_stationary_list = []
@@ -135,7 +158,8 @@ class Repuber(Node):
             )
         )
         self.time_status_pub = self.create_publisher(
-            String, param('time_status_topic', '/utlidar/time_alignment'), 1
+            String, param('time_status_topic', '/utlidar/time_alignment'), 1,
+            event_callbacks=pub_events,
         )
         self.create_timer(
             param('time_status_period_s', 0.1 if variant == 'bounded_common_v1' else 1.0),
@@ -271,6 +295,9 @@ class Repuber(Node):
     def cloud_callback(self, data):
         receive_ros_ns = self.get_clock().now().nanoseconds
         receive_mono_ns = time.monotonic_ns()
+        if self.input_diagnostics:
+            self.input_diagnostics.observe_header(
+                'cloud', data.header.stamp.sec * 1_000_000_000 + data.header.stamp.nanosec)
         points = pc2.read_points(data)
         if points.dtype.names is None or not {'x', 'y', 'z', 'time'}.issubset(points.dtype.names):
             self.get_logger().error('Dropping cloud with no x/y/z/time point fields')
@@ -335,6 +362,9 @@ class Repuber(Node):
         if isinstance(self.time_alignment, BoundedTimeAlignment):
             self.time_alignment.check_health(time.monotonic_ns())
         snapshot = self.time_alignment.status()
+        self.report_time_transition(snapshot)
+        if self.input_diagnostics:
+            snapshot['relay_diagnostics'] = self.input_diagnostics.snapshot()
         snapshot['imu_transport'] = dict(mode=self.imu_transport_mode, **self.imu_cdr.status())
         snapshot['snapshot_mono_ns'] = time.monotonic_ns()
         self.time_status_pub.publish(String(data=json.dumps(snapshot)))
@@ -352,13 +382,19 @@ class Repuber(Node):
             stream, source_ns, receive_ros_ns, receive_mono_ns, span_ns
         )
         if self.time_alignment.state != self._time_state:
-            self._time_state = self.time_alignment.state
-            message = 'Sensor time alignment: ' + json.dumps(self.time_alignment.status())
-            if self._time_state == 'FAULT':
-                self.get_logger().error(message + '; restart localization after checking clocks')
-            else:
-                self.get_logger().info(message)
+            self.report_time_transition(self.time_alignment.status())
         return mapped
+
+    def report_time_transition(self, snapshot):
+        state = snapshot['state']
+        if state == self._time_state:
+            return
+        self._time_state = state
+        message = 'Sensor time alignment: ' + json.dumps(snapshot)
+        if state in ('DEGRADED', 'FAULT'):
+            self.get_logger().error(message)
+        else:
+            self.get_logger().info(message)
 
     def transform_vector(self, vector, rotation):
         # Transform a vector using a given quaternion rotation
@@ -375,6 +411,8 @@ class Repuber(Node):
 
     def imu_callback(self, data):
         sec, nanosec, orientation, angular, acceleration = self.imu_cdr.read(data)
+        if self.input_diagnostics:
+            self.input_diagnostics.observe_header('imu', sec * 1_000_000_000 + nanosec)
         if isinstance(self.time_alignment, BoundedTimeAlignment):
             values = angular + acceleration + orientation
             if not finite_imu_fields(values):
@@ -422,9 +460,10 @@ class Repuber(Node):
                     mapped_ns, transformed_orientation, (x2, y2, z2), calibrated_acc
                 )
             )
-            self.imu_pub.publish(
-                self.imu_cdr.encode(mapped_ns, (0.0, 0.0, 0.0, 1.0), (x2, y2, z2), (0.0, 0.0, 0.0))
-            )
+            if self.imu_pub.get_subscription_count():
+                self.imu_pub.publish(
+                    self.imu_cdr.encode(mapped_ns, (0.0, 0.0, 0.0, 1.0), (x2, y2, z2), (0.0, 0.0, 0.0))
+                )
             return
         transformed_angular_velocity = Vector3()
         transformed_angular_velocity.x = x2
@@ -446,6 +485,8 @@ class Repuber(Node):
         transformed_imu.linear_acceleration = transformed_linear_acceleration
 
         self.imu_raw_pub.publish(transformed_imu)
+        if not self.imu_pub.get_subscription_count():
+            return
 
         transformed_imu.orientation.x = 0.0
         transformed_imu.orientation.y = 0.0

@@ -14,7 +14,7 @@ from navigation_recovery import PathRecovery
 
 class ContinuationAdapterTests(unittest.TestCase):
     def node(self):
-        gate=NavigationGate()
+        gate=NavigationGate(limits=(.2,.1,.1))
         for name in ('lidar','imu','odom','tf','path','stop'):gate.observe(name,True,100.)
         gate.locomotion(True,100.);gate.planner_active(True,100.);gate.goal()
         self.assertTrue(gate.accept((.1,0.,0.),0.,'vehicle',100.))

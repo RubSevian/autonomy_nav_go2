@@ -30,6 +30,7 @@ def main():
  import rclpy
  from rclpy.executors import SingleThreadedExecutor
  from rclpy.node import Node
+ from rclpy.event_handler import SubscriptionEventCallbacks
  from rclpy.parameter import Parameter
  from rclpy.qos import qos_profile_sensor_data,QoSProfile,DurabilityPolicy
  from rclpy.signals import SignalHandlerOptions
@@ -44,6 +45,8 @@ def main():
  # Keep the node attached. rclpy.spin_once(node) adds/removes it on every
  # message, rebuilding the executor wait set at sensor rates.
  executor=SingleThreadedExecutor(context=n.context);executor.add_node(n)
+ # Logging-only QoS/type events otherwise enlarge every sensor-rate wait set.
+ sub_events=SubscriptionEventCallbacks(use_default_callbacks=False)
  rows=[];events=[];streams={};phase='unmarked';stop=False;stop_reason='duration_elapsed';capture_error=None;statusfile=(out/'status.jsonl').open('w')
  resourcefile=(out/'resources.jsonl').open('w',buffering=1);sampler=LaunchResourceSampler();next_resource_sample=time.monotonic()
  velocityfile=(out/'velocity.csv').open('w',buffering=65536)
@@ -98,32 +101,32 @@ def main():
    try:data=yaml.load(m.data,Loader=getattr(yaml,'CSafeLoader',yaml.SafeLoader))
    except yaml.YAMLError:data={'error':m.data}
   statuses.record({'mono_ns':time.monotonic_ns(),'topic':topic,'data':m.data},event_signature(data))
- subs=[n.create_subscription(Odometry,'/state_estimation',odom,qos_profile_sensor_data)]
- subs.append(n.create_subscription(TwistWithCovarianceStamped,'/point_lio/velocity',velocity,qos_profile_sensor_data))
- subs.append(n.create_subscription(String,'/go2/mission/status',mission,10))
+ subs=[n.create_subscription(Odometry,'/state_estimation',odom,qos_profile_sensor_data,event_callbacks=sub_events)]
+ subs.append(n.create_subscription(TwistWithCovarianceStamped,'/point_lio/velocity',velocity,qos_profile_sensor_data,event_callbacks=sub_events))
+ subs.append(n.create_subscription(String,'/go2/mission/status',mission,10,event_callbacks=sub_events))
  # Counters need delivery times only, not Python objects/arrays for each cloud.
- for typ,topic in [(PointCloud2,'/utlidar/cloud'),(PointCloud2,'/registered_scan'),(Imu,'/utlidar/imu')]:subs.append(n.create_subscription(typ,topic,lambda m,t=topic:count(t,m),qos_profile_sensor_data,raw=True))
+ for typ,topic in [(PointCloud2,'/utlidar/cloud'),(PointCloud2,'/registered_scan'),(Imu,'/utlidar/imu')]:subs.append(n.create_subscription(typ,topic,lambda m,t=topic:count(t,m),qos_profile_sensor_data,raw=True,event_callbacks=sub_events))
  for topic in ['/go2/locomotion_status','/utlidar/time_alignment','/go2/navigation/status',config['point_lio_timing_topic']]:
-  subs.append(n.create_subscription(String,topic,lambda m,t=topic:state(t,m),10))
+  subs.append(n.create_subscription(String,topic,lambda m,t=topic:state(t,m),10,event_callbacks=sub_events))
  def diagnostic(topic,m):
   count(topic,m)
   data=diagnostic_statuses(m)
   statuses.record({'mono_ns':time.monotonic_ns(),'topic':topic,'statuses':data},event_signature(data))
  for topic in ['/far/planner_status','/local_planner/status','/path_follower/status']:
   qos=QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL) if topic=='/far/planner_status' else 10
-  subs.append(n.create_subscription(DiagnosticArray,topic,lambda m,t=topic:diagnostic(t,m),qos))
+  subs.append(n.create_subscription(DiagnosticArray,topic,lambda m,t=topic:diagnostic(t,m),qos,event_callbacks=sub_events))
  def path_record(topic,m):
   count(topic,m)
   statusfile.write(json.dumps({'mono_ns':time.monotonic_ns(),'topic':topic,'poses':len(m.poses),'header_ns':m.header.stamp.sec*10**9+m.header.stamp.nanosec})+'\n')
  for topic in ['/path','/point_lio/path']:
-  subs.append(n.create_subscription(NavPath,topic,lambda m,t=topic:path_record(t,m),qos_profile_sensor_data))
+  subs.append(n.create_subscription(NavPath,topic,lambda m,t=topic:path_record(t,m),qos_profile_sensor_data,event_callbacks=sub_events))
  def candidate(topic,m):
   now,ros,pair_span=clocks();count(topic,m)
   statusfile.write(json.dumps({'mono_ns':now,'receipt_ros_ns':ros,'clock_pair_span_ns':pair_span,
       'header_ns':m.header.stamp.sec*10**9+m.header.stamp.nanosec,'frame':m.header.frame_id,
       'topic':topic,'command':[m.twist.linear.x,m.twist.linear.y,m.twist.angular.z]})+'\n')
  for topic in ('/navigation/cmd_vel','/cmd_vel'):
-  subs.append(n.create_subscription(TwistStamped,topic,lambda m,t=topic:candidate(t,m),10))
+  subs.append(n.create_subscription(TwistStamped,topic,lambda m,t=topic:candidate(t,m),10,event_callbacks=sub_events))
  print(f'Recording: {out}; duration={"until shutdown/capacity" if a.until_shutdown else str(a.seconds)+"s"}; interactive_marks={config["interactive_marks"]}',flush=True)
  if config['interactive_marks']:print('Optional marks: 1=start stationary, 2=moving, 3=return stationary, q=finish.',flush=True)
  begin=time.monotonic()
@@ -131,12 +134,15 @@ def main():
  try:
   while not stop and (a.until_shutdown or time.monotonic()-begin<a.seconds):
    executor.spin_once(timeout_sec=config['spin_timeout_s'])
-   thermal_mono,thermal_ros,_=clocks();temperatures.sample(thermal_mono,thermal_ros)
-   statuses.flush(thermal_mono)
-   if time.monotonic()>=next_flush:
+   now_mono=time.monotonic_ns()
+   if now_mono>=temperatures.next_sample:
+    thermal_mono,thermal_ros,_=clocks();temperatures.sample(thermal_mono,thermal_ros)
+   statuses.flush(now_mono)
+   now=now_mono/1e9
+   if now>=next_flush:
     odometryfile.flush();velocityfile.flush();statusfile.flush()
     next_flush=time.monotonic()+1.
-   if time.monotonic()>=next_resource_sample:
+   if now>=next_resource_sample:
     try:resourcefile.write(json.dumps(sampler.sample())+'\n')
     except Exception as error:events.append({'mono_ns':time.monotonic_ns(),'resource_sample_error':type(error).__name__+': '+str(error)})
     owners={topic:[bytes(p.endpoint_gid).hex() for p in n.get_publishers_info_by_topic(topic)]

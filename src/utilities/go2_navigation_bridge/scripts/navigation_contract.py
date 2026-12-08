@@ -12,11 +12,18 @@ def locomotion_ready(payload):
     """Decode the existing R3 wire contract without changing readiness gates."""
     try:
         status = yaml.load(payload, Loader=_SAFE_LOADER)
+    except yaml.YAMLError:
+        return False
+    return _locomotion_ready(status)
+
+
+def _locomotion_ready(status):
+    try:
         return (status['state'] == 'ACTIVE' and
                 status['phase'] in ('RL_ZERO', 'RL_ACTIVE') and
                 status['output_enabled'] and not status['fault_latched'] and
                 status['command_source'] == 'NAVIGATION')
-    except (KeyError, TypeError, yaml.YAMLError):
+    except (KeyError, TypeError):
         return False
 
 
@@ -44,6 +51,13 @@ def locomotion_stopped(payload, now_ns, timeout_s):
     """Measured-pose settling additionally requires a fresh R3 zero-command report."""
     try:
         status=yaml.load(payload,Loader=_SAFE_LOADER)
+    except yaml.YAMLError:
+        return None
+    return _locomotion_stopped(status, now_ns, timeout_s)
+
+
+def _locomotion_stopped(status, now_ns, timeout_s):
+    try:
         stamp=status['observed_ns'];command=status['motion_command']
         if (type(stamp) is int and 0<=now_ns-stamp<=timeout_s*1e9 and
             status['state']=='ACTIVE' and status['phase']=='RL_ZERO' and
@@ -51,5 +65,14 @@ def locomotion_stopped(payload, now_ns, timeout_s):
             status['fault_latched'] is False and len(command)==3 and
             all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=1e-6 for v in command)):
             return stamp/1e9
-    except (KeyError,TypeError,yaml.YAMLError):pass
+    except (KeyError,TypeError):pass
     return None
+
+
+def locomotion_evidence(payload, now_ns, timeout_s):
+    """One decode per received status; both original gates use that same sample."""
+    try:
+        status = yaml.load(payload, Loader=_SAFE_LOADER)
+    except yaml.YAMLError:
+        return False, None
+    return _locomotion_ready(status), _locomotion_stopped(status, now_ns, timeout_s)

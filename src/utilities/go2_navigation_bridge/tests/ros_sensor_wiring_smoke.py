@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Actual sensor relay, synthetic best-effort inputs only; no robot/SDK nodes."""
+import json
 import os
 import math
 from pathlib import Path
@@ -14,7 +15,7 @@ if os.environ.get('ROS_DOMAIN_ID') != '228' or os.environ.get('ROS_LOCALHOST_ONL
 import rclpy
 from sensor_msgs.msg import Imu, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
@@ -25,9 +26,11 @@ node=rclpy.create_node('sensor_wiring_smoke')
 profile=yaml.safe_load((Path(__file__).resolve().parents[1]/'config/real_navigation.yaml').read_text())
 received={key:[] for key in ('cloud','imu','legacy')}
 for key,topic,kind in [('cloud',profile['sensors']['cloud_topic'],PointCloud2),
-                       ('imu',profile['sensors']['raw_imu_output_topic'],Imu),
-                       ('legacy',profile['sensors']['legacy_imu_output_topic'],Imu)]:
+                       ('imu',profile['sensors']['raw_imu_output_topic'],Imu)]:
     node.create_subscription(kind,topic,lambda m,k=key:received[k].append(m),10)
+clock_status = []
+node.create_subscription(String, profile['sensors']['time_status_topic'],
+                         lambda msg: clock_status.append(json.loads(msg.data)), 10)
 cloud_pub=node.create_publisher(PointCloud2,profile['sensors']['raw_cloud_topic'],qos_profile_sensor_data)
 imu_pub=node.create_publisher(Imu,profile['sensors']['raw_imu_topic'],qos_profile_sensor_data)
 process=None
@@ -43,8 +46,12 @@ with tempfile.TemporaryDirectory(prefix='nav-sensor-fixture-') as directory:
                 [('x',0,7),('y',4,7),('z',8,7),('intensity',16,7),('ring',20,4),('time',24,7)]]
         started=time.monotonic()
         sensor_start=started
+        legacy_subscription = None
         while time.monotonic()-started<8 and not all(received.values()):
             assert process.poll() is None,'relay exited'
+            if legacy_subscription is None and received['imu']:
+                legacy_subscription = node.create_subscription(
+                    Imu, profile['sensors']['legacy_imu_output_topic'], received['legacy'].append, 10)
             stamp=Time(nanoseconds=100_000_000_000+int((time.monotonic()-sensor_start)*1e9)).to_msg()
             header=Header(stamp=stamp,frame_id='utlidar_lidar_1')
             cloud=point_cloud2.create_cloud(header,fields,[(1.,.2,.1,10.,3,.001),(2.,.3,.2,20.,17,.002)],point_step=32)
@@ -84,15 +91,24 @@ with tempfile.TemporaryDirectory(prefix='nav-sensor-fixture-') as directory:
             rclpy.spin_once(node,timeout_sec=.02)
         empty=next(m for m in received['cloud'] if m.width==0)
         assert empty.point_step==32 and empty.row_step==0 and empty.header.frame_id=='body'
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and not (clock_status and clock_status[-1]['restart_required']):
+            rclpy.spin_once(node, timeout_sec=.05)
+        assert clock_status[-1]['failure_reason'] == 'sensor_dropout_restart_required'
+        assert clock_status[-1]['restart_required'] and not clock_status[-1]['mapping_valid']
         assert not node.get_publishers_info_by_topic('/lowcmd')
         assert not node.get_publishers_info_by_topic('/api/sport/request')
-        print('PASS actual relay with best-effort raw inputs: Unitree padded 32-byte records and empty clouds preserved; body frames, float32 time, uint16 ring; Point-LIO acceleration retained, legacy acceleration zero')
     finally:
         if process and process.poll() is None:process.send_signal(signal.SIGINT)
         if process:
             try:process.wait(timeout=8)
             except subprocess.TimeoutExpired:os.killpg(process.pid,signal.SIGKILL);process.wait()
         log.seek(0);output=log.read();log.close()
-        assert 'Traceback' not in output,output
         node.destroy_node()
         if rclpy.ok():rclpy.shutdown()
+    assert 'Traceback' not in output,output
+    dropouts = [line for line in output.splitlines()
+                if '[ERROR]' in line and 'sensor_dropout_restart_required' in line]
+    assert len(dropouts) == 1, output
+    print('PASS relay: cloud fields and Point-LIO IMU preserved, late legacy subscriber receives IMU, '
+          'sensor timeout latches and logs one error when inputs stop')

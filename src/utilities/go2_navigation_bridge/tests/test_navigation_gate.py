@@ -8,25 +8,25 @@ from navigation_contract import valid_cloud_layout, locomotion_ready
 
 class GateTest(unittest.TestCase):
     def ready(self, mode='command_test'):
-        g=NavigationGate(mode)
+        g=NavigationGate(mode, limits=(.2,.1,.1))
         g.locomotion(True,10.)
         for key in ('lidar','imu','odom','tf','path','stop'):g.observe(key,True,10.)
         g.planner_active(True,10.);g.goal()
         return g
     def test_tf_can_be_one_second_without_relaxing_other_sensors(self):
-        g=NavigationGate('stack',tf_timeout=1.)
+        g=NavigationGate('stack',tf_timeout=1., limits=(.2,.1,.1))
         for key in ('lidar','imu','odom'):g.observe(key,True,10.9)
         g.observe('tf',True,10.)
         self.assertTrue(g.localization_ready(10.999))
         self.assertFalse(g.localization_ready(11.001))
         for key in ('lidar','imu'):
-            g=NavigationGate('stack',tf_timeout=1.)
+            g=NavigationGate('stack',tf_timeout=1., limits=(.2,.1,.1))
             for name in ('lidar','imu','odom','tf'):g.observe(name,True,10.9)
             g.observe(key,True,10.)
             self.assertFalse(g.localization_ready(10.9))
 
     def test_tf_odom_two_seconds_then_immediate_failure(self):
-        g=NavigationGate('stack',sensor_timeout=1.,tf_timeout=2.)
+        g=NavigationGate('stack',sensor_timeout=1.,tf_timeout=2., limits=(.2,.1,.1))
         for key in ('odom','tf'):g.observe(key,True,100.)
         for key in ('lidar','imu'):g.observe(key,True,101.9)
         g.goal()
@@ -49,13 +49,23 @@ class GateTest(unittest.TestCase):
     def test_full_lateral_reverse_and_diagonal_norm(self):
         import math
         for command in ((0,.35,0),(-.35,0,0),(-.35,-.35,.1)):
-            g=self.ready();g.limits=(.35,.35,.1)
+            g=self.ready();g.limits=(.35,.35,.1);g.max_linear_speed=.35
             self.assertTrue(g.accept(command,0,'vehicle',10.))
             out=g.output(10.)
             self.assertAlmostEqual(math.hypot(*out[:2]),.35)
             ratios=[a/b for a,b in zip(out,command) if b]
             self.assertTrue(all(abs(r-ratios[0])<1e-12 for r in ratios))
             g.cancel();self.assertEqual(g.output(10.),ZERO)
+
+    def test_configured_norm_limit_scales_translation_and_yaw(self):
+        import math
+        for limit in (.15,.25,.35):
+            g=self.ready();g.limits=(limit,limit,.35);g.max_linear_speed=limit
+            self.assertTrue(g.accept((limit,limit,.2),0,'vehicle',10.))
+            out=g.output(10.)
+            self.assertAlmostEqual(math.hypot(*out[:2]),limit)
+            self.assertAlmostEqual(out[0],limit/math.sqrt(2))
+            self.assertAlmostEqual(out[2],.2/math.sqrt(2))
 
     def test_header_and_receive_deadline(self):
         g=self.ready();g.accept((.1,0,0),.2,'vehicle',10.)
@@ -101,7 +111,7 @@ class GateTest(unittest.TestCase):
         g.locomotion(False,10.01);self.assertEqual(g.output(10.01),ZERO)
         g.locomotion(True,10.02);self.assertEqual(g.output(10.02),ZERO)
     def test_readiness_independent_of_leg_activation(self):
-        g=NavigationGate('command_test');self.assertTrue(g.localization_ready(10.))
+        g=NavigationGate('command_test', limits=(.2,.1,.1));self.assertTrue(g.localization_ready(10.))
         self.assertFalse(g.accept((.1,0,0),0,'vehicle',10.))
     def test_source_age_not_renewed_by_receipt(self):
         g=self.ready('stack')
@@ -121,7 +131,7 @@ class GateTest(unittest.TestCase):
         self.assertFalse(g.enabled(10.6));self.assertEqual(g.block_reason,'planner_inactive')
     def test_configured_freshness_applies_to_path_heartbeat_and_locomotion(self):
         for stale,reason in [('path','path_unavailable'),('heartbeat','planner_inactive'),('locomotion','locomotion_not_active')]:
-            g=NavigationGate('stack',sensor_timeout=.1)
+            g=NavigationGate('stack',sensor_timeout=.1, limits=(.2,.1,.1))
             for key in ('lidar','imu','odom','tf','path','stop'):g.observe(key,True,10.11)
             g.goal();g.locomotion(True,10.11);g.planner_active(True,10.11)
             self.assertTrue(g.enabled(10.11))
@@ -158,7 +168,7 @@ class GateTest(unittest.TestCase):
         tick(state,1.2);self.assertEqual(len(sent),1)
         tick(state,1.61);self.assertEqual(len(sent),2)
     def test_unknown_mode(self):
-        with self.assertRaises(ValueError):NavigationGate('sim')
+        with self.assertRaises(ValueError):NavigationGate('sim', limits=(.2,.1,.1))
 
 class LocomotionContractTest(unittest.TestCase):
     def payload(self, **changes):

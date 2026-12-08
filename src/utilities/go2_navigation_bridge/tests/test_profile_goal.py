@@ -10,6 +10,36 @@ from navigation_goal import GoalTracker
 from navigation_gate import NavigationGate
 
 class ProfileGoalTest(unittest.TestCase):
+    def test_optional_input_diagnostics_reject_invalid_settings(self):
+        source=Path(__file__).resolve().parents[1]/'config/real_navigation.yaml'
+        profile=load_profile(source)
+        for key,value in [('input_diagnostics_enabled',1),('input_diagnostics_enabled','false'),
+                          ('input_diagnostics_period_s',True),('input_diagnostics_period_s',.49),
+                          ('input_diagnostics_period_s',10.1),('input_diagnostics_period_s',float('nan'))]:
+            invalid=copy.deepcopy(profile);invalid['sensors'][key]=value
+            with tempfile.TemporaryDirectory() as directory:
+                path=Path(directory)/'nav.yaml';path.write_text(yaml.safe_dump(invalid))
+                with self.assertRaisesRegex(ValueError,'input_diagnostics'):load_profile(path)
+
+    def test_source_motion_profile_survives_checkout_relocation(self):
+        import shutil
+        source = Path(__file__).resolve().parents[1] / 'config/real_navigation.yaml'
+        raw = yaml.safe_load(source.read_text())
+        linked = Path(raw['motion_limits_profile'])
+        self.assertFalse(linked.is_absolute())
+        expected = load_profile(source)
+        with tempfile.TemporaryDirectory(prefix='relocated checkout ') as directory:
+            moved = Path(directory) / 'repos/autonomy_nav_go2/src/utilities/go2_navigation_bridge/config/real_navigation.yaml'
+            moved.parent.mkdir(parents=True)
+            shutil.copyfile(source, moved)
+            moved_limits = (moved.parent / linked).resolve()
+            moved_limits.parent.mkdir(parents=True)
+            shutil.copyfile((source.parent / linked).resolve(), moved_limits)
+            self.assertEqual(load_profile(moved), expected)
+            moved_limits.unlink()
+            with self.assertRaises(FileNotFoundError):
+                load_profile(moved)
+
     def test_mission_lease_500ms_is_independent_of_command_and_tf(self):
         import json
         from mission_health import MissionHealth
@@ -48,8 +78,17 @@ class ProfileGoalTest(unittest.TestCase):
             self.assertTrue(gate.accept((0.,0.,sign*.9),0.,'vehicle',10.))
             self.assertAlmostEqual(gate.output(10.)[2],sign*.35)
             self.assertEqual(gate.output(10.251),(0.,0.,0.))
-        for invalid in ((.351,.1,.1),(.35,.351,.1),(.35,.1,.351)):
+        for invalid in ((0,.1,.1),(.35,-1,.1),(.35,.1,float("nan"))):
             with self.assertRaises(ValueError):NavigationGate(limits=invalid)
+
+    def test_configured_limits_have_no_second_numeric_ceiling(self):
+        profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
+        profile['local'].update(max_speed_mps=.6,max_yaw_rate_rps=.8,max_accel_mps2=.4)
+        profile['bridge'].update(vx_limit=.6,vy_limit=.6,wz_limit=.8,max_linear_speed=.6)
+        with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as file:
+            yaml.safe_dump(profile,file);file.flush();loaded=load_profile(file.name)
+        self.assertEqual(NavigationGate(limits=(.6,.6,.8),max_linear_speed=.6).limits,(.6,.6,.8))
+        self.assertEqual(loaded['local']['max_speed_mps'],.6)
 
     def test_nominal_profile(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
@@ -63,7 +102,7 @@ class ProfileGoalTest(unittest.TestCase):
 
     def test_incompatible_geometry_and_limits(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
-        for section,key,value in [('calibration','rotation_speed_rps',0.),('calibration','rotation_speed_rps',2.),('robot','width_m',1.),('bridge','wz_limit',.5),('bridge','vx_limit',.351),('bridge','command_timeout_s',.5),('local','stop_distance_m',.3),('local','search_radius_m',float('nan')),('local','narrow_passage','false')]:
+        for section,key,value in [('calibration','rotation_speed_rps',0.),('calibration','rotation_speed_rps',2.),('robot','width_m',1.),('bridge','wz_limit',0),('bridge','vx_limit',0),('bridge','command_timeout_s',.5),('local','stop_distance_m',.3),('local','search_radius_m',float('nan')),('local','narrow_passage','false')]:
             changed=copy.deepcopy(profile);changed[section][key]=value
             with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as file:
                 yaml.safe_dump(changed,file);file.flush()

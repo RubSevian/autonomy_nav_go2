@@ -31,6 +31,7 @@ from collections import Counter
 from collections import deque
 from dataclasses import dataclass
 import math
+from operator import itemgetter
 from statistics import median
 
 from transform_sensors.time_alignment import AlignmentConfig
@@ -43,6 +44,7 @@ def finite_imu_fields(values):
 
 NS = 1_000_000_000
 I64_MAX = (1 << 63) - 1
+SEGMENT_SOURCE = itemgetter(0)
 
 
 def div_round(n, d):
@@ -176,8 +178,8 @@ class BoundedTimeAlignment(SensorTimeAlignment):
         """Evaluate frozen common map, including old segments; never mutate it."""
         if not self._segments or source_ns < self._segments[0][0]:
             raise ValueError('outside retained mapping history')
-        starts = [s[0] for s in self._segments]
-        anchor, mapped, ppb = self._segments[bisect_right(starts, source_ns) - 1]
+        index = bisect_right(self._segments, source_ns, key=SEGMENT_SOURCE) - 1
+        anchor, mapped, ppb = self._segments[index]
         delta = source_ns - anchor
         value = mapped + delta + div_round(delta * ppb, NS)
         if not 0 < value <= I64_MAX:
@@ -415,7 +417,7 @@ class BoundedTimeAlignment(SensorTimeAlignment):
                 return self._drop(stream, self.failure_reason)
         try:
             mapped = self.map_time(source_ns)
-            end = self.map_time(source_ns + span_ns)
+            end = self.map_time(source_end_ns) if span_ns else mapped
         except ValueError:
             return self._drop(stream, 'outside_mapping_history', fault=True)
         age = receive_ros_ns - mapped

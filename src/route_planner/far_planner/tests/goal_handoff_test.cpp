@@ -2,7 +2,7 @@
 #include <cassert>
 
 struct FARGoalContractTest {
-  static void Run() {
+  static void Run(FARMaster& planner) {
     auto a=std::make_shared<NavNode>(); auto b=std::make_shared<NavNode>();
     a->position=Point3D(0,0,0); b->position=Point3D(1,2,0);
     const auto snapshot=FARMaster::RouteGeometry({a,b});
@@ -11,7 +11,6 @@ struct FARGoalContractTest {
     assert(snapshot=="[[0,0],[1,2]]"); // immutable even if graph node moves
     assert(FARMaster::RouteGeometry({a})=="[]");
     assert(FARMaster::RouteGeometry({a,nullptr})=="[]");
-    FARMaster planner;
     planner.goal_received_=true;
     planner.has_goal_original_=true;
     planner.has_committed_route_=true;
@@ -29,6 +28,12 @@ struct FARGoalContractTest {
 };
 int main(int argc,char** argv) {
   rclcpp::init(argc,argv);
-  FARGoalContractTest::Run();
-  rclcpp::shutdown();
+  {
+    FARMaster planner;
+    FARGoalContractTest::Run(planner);
+    // The test can destroy the listener immediately after its spin thread is
+    // created. Shut down the context first so an early cancel cannot race a
+    // thread which has not entered spin yet and leave its destructor joining.
+    rclcpp::shutdown();
+  }
 }

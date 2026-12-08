@@ -9,6 +9,14 @@ def load_profile(path):
     data = yaml.safe_load(Path(path).expanduser().read_text())
     if not isinstance(data, dict):
         raise ValueError('Navigation profile must be a mapping')
+    if 'motion_limits_profile' in data:
+        source=Path(data.pop('motion_limits_profile')).expanduser()
+        if not source.is_absolute():source=Path(path).expanduser().parent/source
+        limits=yaml.safe_load(source.read_text())['motion_limits']['full_navigation_mission']
+        data['local'].update(max_speed_mps=limits['max_linear_speed'],max_yaw_rate_rps=limits['max_wz'],
+                             max_accel_mps2=limits['max_linear_acceleration'])
+        data['bridge'].update(vx_limit=limits['max_linear_speed'],vy_limit=limits['max_linear_speed'],
+                              wz_limit=limits['max_wz'],max_linear_speed=limits['max_linear_speed'])
     data['local'].setdefault('goal_acceptable_m',data['local']['goal_tolerance_m'])
     data['local'].setdefault('min_approach_speed_mps',0.)
     fields = {
@@ -29,6 +37,12 @@ def load_profile(path):
             if 'offset' not in name and value <= 0:
                 raise ValueError(f'{section}.{name} must be positive')
     b=data['bridge']
+    norm_limit=b.get('max_linear_speed',data['local']['max_speed_mps'])
+    if type(norm_limit) not in (int,float) or not math.isfinite(norm_limit) or norm_limit<=0:
+        raise ValueError('Invalid NAV linear norm limit')
+    b['max_linear_speed']=norm_limit
+    if norm_limit!=data['local']['max_speed_mps']:
+        raise ValueError('Follower and bridge norm limits differ')
     mission_ttl=b.get('mission_health_timeout_s',.5)
     if type(mission_ttl) not in (int,float) or not math.isfinite(mission_ttl) or not 0<mission_ttl<=.5:
         raise ValueError('Invalid mission_health_timeout_s (maximum 0.5 s)')
@@ -82,15 +96,17 @@ def load_profile(path):
         raise ValueError('Require stop_distance < goal_tolerance <= slow_distance')
     if local['near_goal_distance_m'] <= local['goal_tolerance_m']:
         raise ValueError('Require near_goal_distance > goal_tolerance: approach must start before arrival')
-    # Existing R3 NAV contract remains the authority; profile must not promise
-    # commands the leg controller will silently clamp to different values.
-    if any(bridge[key] > limit for key, limit in zip(('vx_limit', 'vy_limit', 'wz_limit'), (.35, .35, .35))):
-        raise ValueError('Bridge limits exceed existing R3 NAV contract')
     if bridge['command_timeout_s'] > .25:
         raise ValueError('Command timeout exceeds existing R3 NAV contract (0.25 s)')
     if local['max_speed_mps'] > bridge['vx_limit'] or local['max_yaw_rate_rps'] > bridge['wz_limit']:
         raise ValueError('Follower limits exceed bridge limits')
     sensors, nodes = data['sensors'], data['nodes']
+    if type(sensors.get('input_diagnostics_enabled', False)) is not bool:
+        raise ValueError('input_diagnostics_enabled must be boolean')
+    diagnostic_period = sensors.get('input_diagnostics_period_s', 1.)
+    if (type(diagnostic_period) not in (int, float) or not math.isfinite(diagnostic_period)
+            or not .5 <= diagnostic_period <= 10.):
+        raise ValueError('input_diagnostics_period_s must be .5..10 seconds')
     if sensors.get('imu_transport_mode','ros_message') not in ('ros_message','projected_cdr'):
         raise ValueError('Unknown IMU transport mode')
     sensor_topics = ('raw_cloud_topic', 'raw_imu_topic', 'cloud_topic', 'raw_imu_output_topic',

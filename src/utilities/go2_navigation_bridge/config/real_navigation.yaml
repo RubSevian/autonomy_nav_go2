@@ -1,3 +1,6 @@
+# Скорости берутся из общего RL/NAV профиля. При deployment.render в runtime
+# записываются уже разрешённые значения; это поле заменяется генератором.
+motion_limits_profile: ../../../../../workhop_rl/src/unitree_ros2_to_real/config/profiles/go2_rars01_commissioning.yaml
 # ЕДИНСТВЕННЫЙ рабочий профиль real_navigation.launch.py, Jetson/Jazzy.
 # Редактировать SOURCE; запускать с profile_path:=.../config/real_navigation.yaml.
 # Числа читаются при новом launch; изменения кода требуют сборки.
@@ -19,9 +22,6 @@ robot:
 local:
   search_radius_m: 0.55  # Радиус collision library до умножения на path_scale, м.
   path_scale: 0.75  # Масштаб готовой библиотеки путей; текущий набор требует 0.75.
-  max_speed_mps: 0.35  # Максимальная поступательная скорость follower и autonomySpeed local nodes, м/с.
-  max_yaw_rate_rps: 0.35  # Максимальный yaw follower, рад/с; launch переводит в град/с.
-  max_accel_mps2: 0.2  # Ограничение изменения поступательной скорости follower, м/с².
   goal_tolerance_m: 0.10  # Желаемая точность подхода FAR/bridge, м.
   goal_acceptable_m: 0.25  # Допустимый итог только после исчерпания продолжения.
   min_approach_speed_mps: 0.10  # Нижняя целевая скорость подхода; остановка остаётся нулевой.
@@ -36,9 +36,6 @@ local:
 # NAV clamp, свежесть и период диагностики.
 bridge:
   mission_health_timeout_s: 0.5  # Свежесть координатора; общий контракт с владельцем руки, отдельно от TF.
-  vx_limit: 0.35 # Финальный clamp NAV по X, м/с; отдельный контракт R3 NAV 0.35.
-  vy_limit: 0.35  # Финальный clamp NAV по Y, м/с; общий модуль XY ограничен 0.35.
-  wz_limit: 0.35  # Лимит NAV yaw, рад/с; согласован с R3 19.11.2026.
   command_timeout_s: 0.25  # Максимальный полный возраст команды, с; верхний контракт R3 0.25.
   sensor_timeout_s: &nav_sensor_timeout_s 1.0  # TTL прочих датчиков/статусов NAV: 1000 мс, согласовано оператором 23.10.2026.
   goal_dwell_s: 0.5  # Подтверждение прибытия; FAR также требует RL_ZERO и устойчивость измеренной позы.
@@ -87,6 +84,8 @@ sensors:
   time_min_imu_samples: 100  # Минимум IMU samples до фиксации общего offset.
   imu_subscription_depth: 64  # До ~0.26с IMU при 250Гц: краткая пачка сохраняется, длинная задержка вытесняет устаревшие пакеты.
   imu_transport_mode: projected_cdr  # Проверенный CDR Imu без повторных ROS-объектов; ros_message возвращает штатный путь. Математика/частота/clock guards те же.
+  input_diagnostics_enabled: true  # Временно для полного теста: C++ приём IMU и тайминги Python; false отключает оба.
+  input_diagnostics_period_s: 1.0  # Только сводки, без rosbag и сохранения пакетов.
   time_status_period_s: 0.1  # Период небольшой JSON-диагностики clock alignment, с.
   # Internal bounded clock parameters; previous values retained.
   time_envelope_window_s: 1.0

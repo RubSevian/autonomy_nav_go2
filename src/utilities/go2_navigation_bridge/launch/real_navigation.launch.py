@@ -30,7 +30,7 @@ def _stack(context):
     robot, local, bridge, sensors = (profile[name] for name in ('robot','local','bridge','sensors'))
     parameters = module.component_parameters(profile)
     bridge_params = dict({key:(value if key in ('tf_pair_max_samples', 'odometry_subscription_depth','localization_recovery_samples','goal_progress_repeat_limit') else float(value)) for key,value in bridge.items()}, goal_tolerance_m=float(local['goal_tolerance_m']), goal_acceptable_m=float(local.get('goal_acceptable_m',local['goal_tolerance_m'])),
-                         imu_topic=sensors['raw_imu_output_topic'], lidar_topic=sensors['cloud_topic'], use_sim_time=False)
+                         imu_topic=sensors['raw_imu_output_topic'], lidar_topic=sensors['cloud_topic'], time_status_topic=sensors['time_status_topic'], local_route=False,far_route=False,use_sim_time=False)
     observe_only = get('observe_only').lower()
     if observe_only not in ('true', 'false'):
         raise ValueError('observe_only must be true or false')
@@ -55,6 +55,11 @@ def _stack(context):
     # Direct nodes intentionally avoid hidden overrides in legacy XML/YAML files.
     actions.append(Node(package='transform_sensors', executable='transform_everything', name='transform_everything',
                         parameters=[dict(sensors, calibration_path=str(calibration), use_sim_time=False)], output='screen'))
+    if sensors.get('input_diagnostics_enabled', False):
+        actions.append(Node(package='go2_navigation_bridge', executable='imu_input_diagnostics',
+                            name='imu_input_diagnostics', parameters=[{
+                                key: sensors[key] for key in ('raw_imu_topic', 'imu_subscription_depth',
+                                                              'input_diagnostics_period_s')}], output='screen'))
     actions.append(Node(package='point_lio_unilidar', executable='pointlio_mapping', name='laserMapping',
                         parameters=[parameters['laserMapping']], output='screen',
                         remappings=[('/path','/point_lio/path'),('/cloud_registered','/registered_scan'),('/aft_mapped_to_init','/state_estimation')]))

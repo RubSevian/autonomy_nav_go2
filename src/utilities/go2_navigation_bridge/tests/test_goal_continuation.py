@@ -239,4 +239,20 @@ class GoalContinuationTests(unittest.TestCase):
                         {'fault_latched':True},{'motion_command':[math.nan,0,0]}):
             self.assertIsNone(locomotion_stopped(yaml.safe_dump(dict(d,**changes)),1_100_000_000,.25))
 
+    def test_combined_r3_decode_preserves_gates_and_checks_age_each_time(self):
+        import yaml
+        from unittest.mock import patch
+        from navigation_contract import locomotion_evidence,locomotion_ready
+        d=dict(observed_ns=1_000_000_000,state='ACTIVE',phase='RL_ZERO',command_source='NAVIGATION',
+               output_enabled=True,fault_latched=False,motion_command=[0.,0.,0.])
+        for changes in ({},{'phase':'RL_ACTIVE'},{'fault_latched':True},{'motion_command':[float('nan'),0,0]}):
+            payload=yaml.safe_dump(dict(d,**changes))
+            for now in (1_100_000_000,1_300_000_000):
+                expected=(locomotion_ready(payload),locomotion_stopped(payload,now,.25))
+                with patch('navigation_contract.yaml.load',wraps=yaml.load) as parse:
+                    self.assertEqual(locomotion_evidence(payload,now,.25),expected)
+                    self.assertEqual(parse.call_count,1)
+        for payload in ('null','[]','{broken:','!!python/object/apply:builtins.str [x]'):
+            self.assertEqual(locomotion_evidence(payload,1_100_000_000,.25),(False,None))
+
 if __name__=='__main__':unittest.main()

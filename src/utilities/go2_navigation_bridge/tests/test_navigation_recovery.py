@@ -26,7 +26,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(r.observe(8,True));self.assertEqual(r.good,0)
 
     def test_odom_499_501ms_and_goal_invalidation(self):
-        g=NavigationGate(recovery_samples=5)
+        g=NavigationGate(recovery_samples=5, limits=(.2,.1,.1))
         for name in ('lidar','imu','odom','tf','path','stop'):g.observe(name,True,100.)
         for n in range(1,6):g.observe_pair(n,True)
         g.locomotion(True,100.);g.planner_active(True,100.);g.goal()
@@ -42,7 +42,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_soft_goal_invalidation_never_clears_explicit_cancel(self):
         for cancelled in (False,True):
-            g=NavigationGate(recovery_samples=5)
+            g=NavigationGate(recovery_samples=5, limits=(.2,.1,.1))
             if cancelled:g.cancel()
             g.goal_received=True;g.observe('path',True,100.)
             g.invalidate_goal()

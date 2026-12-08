@@ -4,11 +4,14 @@ import os
 import tempfile
 import copy
 import yaml
+import sys
 from pathlib import Path
 from launch import LaunchContext
 os.environ['ROS_LOG_DIR']=tempfile.mkdtemp(prefix='nav-launch-log-')
 p=Path(__file__).resolve().parents[1]/'launch/real_navigation.launch.py'
 spec=importlib.util.spec_from_file_location('nav_launch',p);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+sys.path.insert(0,str(p.parents[1]/'scripts'))
+from navigation_profile import load_profile
 source=p.parents[3]
 packages={'point_lio_unilidar':source/'slam/point_lio_unilidar','local_planner':source/'base_autonomy/local_planner','terrain_analysis':source/'base_autonomy/terrain_analysis','terrain_analysis_ext':source/'base_autonomy/terrain_analysis_ext','go2_navigation_bridge':p.parents[1], 'far_planner':source/'route_planner/far_planner'}
 m.get_package_share_directory=lambda key:str(packages[key])
@@ -20,7 +23,7 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
         c=LaunchContext();c.launch_configurations.update(stage=stage,observe_only='false',calibration_path=path,sensor_offset_x='0.3',sensor_offset_y='0.0',profile_path=str(p.parents[1]/'config/real_navigation.yaml'));return c
     for stage in ('command_test','localization','local','far'):
         captured.clear();actions=m._stack(context(stage));assert actions
-        bridge_parameters=next(x for x in captured if x['package']=='go2_navigation_bridge')['parameters'][0]
+        bridge_parameters=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')['parameters'][0]
         assert type(bridge_parameters['odometry_subscription_depth']) is int
         assert bridge_parameters['odometry_subscription_depth']==512
         if stage != 'command_test':
@@ -30,6 +33,11 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
         assert not any(x['package']=='calibrate_imu' for x in captured)
         assert not any('sport' in x['package'] for x in captured)
         by_name={node.get('name'):node for node in captured}
+        if stage != 'command_test':
+            observer=by_name['imu_input_diagnostics']
+            assert observer['executable']=='imu_input_diagnostics'
+            assert observer['parameters'][0]['raw_imu_topic']=='/utlidar/imu'
+            assert observer['parameters'][0]['input_diagnostics_period_s']==1.
         if stage != 'command_test':
             slam=by_name['laserMapping']
             assert ('/path','/point_lio/path') in slam['remappings']
@@ -54,7 +62,7 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
             assert 'manual_drift_recorder' not in by_name
     c=context('far');c.launch_configurations['observe_only']='true'
     captured.clear();m._stack(c)
-    bridge=next(x for x in captured if x['package']=='go2_navigation_bridge')
+    bridge=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')
     assert ('/cmd_vel','/diagnostics/manual_nav/cmd_vel') in bridge['remappings']
     assert ('/go2/mission/readiness','/diagnostics/manual_nav/readiness') in bridge['remappings']
     assert bridge['parameters'][0]['require_clock_alignment'] is True
@@ -62,8 +70,17 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
     assert relay['parameters'][0]['time_alignment_variant']=='bounded_common_v1'
     assert relay['parameters'][0]['time_status_period_s']==.1
     assert len([x for x in captured if x['package']=='point_lio_unilidar'])==1
+    disabled=load_profile(p.parents[1]/'config/real_navigation.yaml')
+    disabled['sensors']['input_diagnostics_enabled']=False
+    with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as config:
+        yaml.safe_dump(disabled,config);config.flush()
+        ctx=context('localization');ctx.launch_configurations['profile_path']=config.name
+        captured.clear();m._stack(ctx)
+        assert not any(node.get('name')=='imu_input_diagnostics' for node in captured)
+        relay=next(node for node in captured if node.get('name')=='transform_everything')
+        assert relay['parameters'][0]['input_diagnostics_enabled'] is False
     # Edits to ONE profile reach every consumer, without installed FAR/Point-LIO config files.
-    changed=yaml.safe_load((p.parents[1]/'config/real_navigation.yaml').read_text())
+    changed=load_profile(p.parents[1]/'config/real_navigation.yaml')
     changed['bridge']['tf_pair_history_s']=2.5
     changed['bridge']['tf_pair_max_samples']=3072
     changed['bridge']['tf_pair_position_tolerance_m']=.002
@@ -83,7 +100,7 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
         for name in ('localPlanner','pathFollower'):
             assert by_name[name]['parameters'][0]['goalCloseDis']==.85
         assert by_name['far_planner']['parameters'][0]['g_planner/converge_distance']==.30
-        bridge=next(node for node in captured if node['package']=='go2_navigation_bridge')['parameters'][0]
+        bridge=next(node for node in captured if node['executable']=='go2_navigation_bridge.py')['parameters'][0]
         assert bridge['goal_tolerance_m']==.30 and bridge['imu_topic']=='/audit/imu'
         assert bridge['goal_acceptable_m']==.35
         assert bridge['tf_pair_history_s']==2.5 and bridge['tf_pair_max_samples']==3072
@@ -114,7 +131,7 @@ spec=importlib.util.spec_from_file_location('calibration_launch',p.with_name('im
 cal=importlib.util.module_from_spec(spec);spec.loader.exec_module(cal)
 cal.get_package_share_directory=m.get_package_share_directory
 cal.Node=m.Node
-changed=yaml.safe_load((p.parents[1]/'config/real_navigation.yaml').read_text())
+changed=load_profile(p.parents[1]/'config/real_navigation.yaml')
 changed['calibration']['rotation_speed_rps']=.4
 changed['sensors']['raw_imu_topic']='/audit/raw_imu'
 with tempfile.NamedTemporaryFile(mode='w',suffix='.yaml') as file:

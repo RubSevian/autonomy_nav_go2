@@ -408,7 +408,7 @@ class BoundedTests(unittest.TestCase):
         self.assertLess(abs(c.rate_ppb), 100000)
 
     def test_gate_invalid_mapping_zero_and_no_self_rearm(self):
-        g = nav.NavigationGate(mode='command_test', clock_required=True)
+        g = nav.NavigationGate(mode='command_test', clock_required=True, limits=(.35,.35,.35))
         g.observe_alignment('LOCKED', True, 1.0)
         g.locomotion(True, 1.0)
         g.observe('stop', True, 1.0)
@@ -437,10 +437,10 @@ class BoundedTests(unittest.TestCase):
 
     def test_gate_clock_status_ttl_and_invalid_age(self):
         for age in (-0.001, 0.501, float('nan')):
-            g = nav.NavigationGate(mode='command_test', clock_required=True)
+            g = nav.NavigationGate(mode='command_test', clock_required=True, limits=(.35,.35,.35))
             g.observe_alignment('LOCKED', True, 1.0, age)
             self.assertFalse(g.clock_ready(1.0))
-        g = nav.NavigationGate(mode='command_test', clock_required=True)
+        g = nav.NavigationGate(mode='command_test', clock_required=True, limits=(.35,.35,.35))
         g.observe_alignment('LOCKED', True, 1.0)
         self.assertFalse(g.clock_ready(1.501))
         self.assertTrue(g.clock_failed)

@@ -32,7 +32,7 @@ class BufferTest(unittest.TestCase):
         for age,accepted in ((1.000510848,True),(1.99,True),(2.,True),(2.001,False),(-.01,False)):
             with self.subTest(age=age):
                 now=10_000_000_000;stamp=now-round(age*1e9)
-                state=SimpleNamespace(gate=NavigationGate(sensor_timeout=1.,tf_timeout=2.),
+                state=SimpleNamespace(gate=NavigationGate(sensor_timeout=1.,tf_timeout=2., limits=(.2,.1,.1)),
                     pairing=LocalizationPairing(PairingConfig(max_age_s=2.,history_s=2.)),
                     get_clock=lambda:SimpleNamespace(now=lambda:SimpleNamespace(nanoseconds=now)),
                     input_timing=SimpleNamespace(callback=lambda *args:nullcontext()))

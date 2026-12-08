@@ -5,14 +5,17 @@ from navigation_recovery import LocalizationRecovery
 ZERO = (0.0, 0.0, 0.0)
 
 class NavigationGate:
-    def __init__(self, mode='stack', command_timeout=.25, sensor_timeout=.5, limits=(.2, .1, .1), clock_required=False, recovery_samples=None, tf_timeout=None):
+    def __init__(self, mode='stack', command_timeout=.25, sensor_timeout=.5, limits=None, clock_required=False, recovery_samples=None, tf_timeout=None, max_linear_speed=None):
         if mode not in ('stack', 'command_test'):
             raise ValueError('mode must be stack or command_test')
         if not all(math.isfinite(x) and x > 0 for x in (command_timeout, sensor_timeout)):
             raise ValueError('Timeouts must be finite and positive')
-        if len(limits) != 3 or any(not math.isfinite(x) or x <= 0 or x > bound for x,bound in zip(limits,(.35,.35,.35))):
-            raise ValueError('Limits must fit the R3 NAV contract')
+        if limits is None or len(limits) != 3 or any(type(x) not in (int,float) or not math.isfinite(x) or x <= 0 for x in limits):
+            raise ValueError('Configured limits must be finite and positive')
         self.limits = tuple(limits)
+        self.max_linear_speed = max(limits[:2]) if max_linear_speed is None else max_linear_speed
+        if type(self.max_linear_speed) not in (int,float) or not math.isfinite(self.max_linear_speed) or self.max_linear_speed<=0:
+            raise ValueError('Configured linear speed must be finite and positive')
         self.mode = mode
         self.command_timeout = command_timeout
         self.sensor_timeout = sensor_timeout
@@ -153,8 +156,8 @@ class NavigationGate:
         # and scaling translation alone changes curvature when yaw is nonzero.
         scale = min([1.] + [limit / abs(x) for x, limit in zip(value, self.limits) if x])
         linear_speed = math.hypot(*value[:2])
-        if linear_speed > .35:
-            scale = min(scale, .35 / linear_speed)
+        if linear_speed > self.max_linear_speed:
+            scale = min(scale, self.max_linear_speed / linear_speed)
         self.request_unscaled = value
         self.request_scale = scale
         self.request = tuple(max(-limit, min(limit, scale * x)) for x, limit in zip(value, self.limits))

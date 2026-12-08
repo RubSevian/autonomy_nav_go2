@@ -1,3 +1,10 @@
+> **Интеграция Go2 + RARS01 / ROS Jazzy.** Для этого checkout использовать
+> [INSTALL основного проекта](../../docs/installation/INSTALL.md) и
+> [запуск полной системы](../../README_START.md). Ниже сохранён upstream README:
+> команды Foxy/Humble/Unity и самостоятельный запуск NAV не являются инструкцией
+> запуска текущего физического комплекса. Отдельный управляющий NAV рядом с
+> полной миссией не запускать.
+
 The repository contains the full autonomy stack for the [Unitree Go2 platform](https://shop.unitree.com/products/unitree-go2). The system provides a navigation capability of taking a goal point and navigating Go2 autonomously to the goal point while building a map along the way. Alternatively, the system allows users to use a joystick controller to guide the navigation while the system itself is in charge of collision avoidance. The system uses only built-in sensors on Go2 - the L1 lidar and the IMU in the lidar. The system contains a SLAM module, a route planner, and a based autonomy system, where the base autonomy system further includes fundamental navigation modules for terrain traversability analysts, collision avoidance, and waypoint following. Users can run the system on the onboard computer or an external computer connected to Go2 via an Ethernet cable. Please make sure to use the **Go2 EDU version** which has SDK support.
 
 <p align="center">
@@ -139,7 +146,7 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 
 #### 2) On External Computer
 
-If using an external computer to run the system, it's recommended the computer runs Ubuntu 20.04 with ROS2 Foxy. Install dependencies and [follow instructions on the Unitree website]((https://support.unitree.com/home/en/developer/ROS2_service)) to set up DDS with cyclonedds. Note that the ROS2 environment **should not be sourced** when compiling cyclonedds.
+If using an external computer to run the system, it's recommended the computer runs Ubuntu 20.04 with ROS2 Foxy. Install dependencies and [follow instructions on the Unitree website]((https:/support.unitree.com/home/en/developer/ROS2_service)) to set up DDS with cyclonedds. Note that the ROS2 environment **should not be sourced** when compiling cyclonedds.
 ```
 sudo apt update
 sudo apt install libusb-dev ros-foxy-perception-pcl ros-foxy-sensor-msgs-py ros-foxy-tf-transformations ros-foxy-joy ros-foxy-rmw-cyclonedds-cpp ros-foxy-rosidl-generator-dds-idl python3-colcon-common-extensions python-is-python3 gstreamer1.0-plugins-bad gstreamer1.0-libav

@@ -10,6 +10,9 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.signals import SignalHandlerOptions
 import rclpy
 from rclpy.node import Node
+from rclpy.event_handler import PublisherEventCallbacks, SubscriptionEventCallbacks
+from rclpy.parameter import Parameter
+from rclpy.exceptions import ParameterUninitializedException
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, qos_profile_sensor_data
 from geometry_msgs.msg import TwistStamped, PointStamped
 from nav_msgs.msg import Odometry, Path
@@ -22,13 +25,17 @@ from navigation_recovery import PathRecovery
 from diagnostic_msgs.msg import DiagnosticArray
 from navigation_goal import GoalTracker
 from mission_health import MissionHealth
-from navigation_contract import valid_cloud_layout, locomotion_ready, locomotion_stopped
+from navigation_contract import valid_cloud_layout, locomotion_evidence
 from localization_pairing import LocalizationPairing, PairingConfig, PoseSample, PairLookupError, pose_errors
 from tf2_ros import Buffer, TransformListener, TransformException
 from rclpy.time import Time
 from input_timing import InputTiming, timed_input
 from localization_ingest import drain_pending
 from graph_snapshot import GraphSnapshot
+
+# Only suppress rclpy's implicit logging events, not message QoS/graph/age gates.
+_PUB_EVENTS=PublisherEventCallbacks(use_default_callbacks=False)
+_SUB_EVENTS=SubscriptionEventCallbacks(use_default_callbacks=False)
 
 def odom_pose(msg):
     p, q = msg.pose.pose.position, msg.pose.pose.orientation
@@ -71,45 +78,51 @@ class NavigationBridge(Node):
         self.last_tick_started_ns=None
         from rcl_interfaces.msg import ParameterDescriptor
         immutable = ParameterDescriptor(read_only=True)
-        def param(name, value):
-            return self.declare_parameter(name, value, immutable).value
-        mode = param('input_mode', 'stack')
-        self.local_route = param('local_route', False)
+        def param(name, kind=Parameter.Type.DOUBLE):
+            # Jazzy validates the declared type BEFORE applying YAML overrides.
+            # A type (without a default) keeps settings mandatory and immutable.
+            self.declare_parameter(name, kind, descriptor=immutable)
+            try:
+                return self.get_parameter(name).value
+            except ParameterUninitializedException as exc:
+                raise ValueError('Missing configured NAV parameter: '+name) from exc
+        mode = param('input_mode', Parameter.Type.STRING)
+        self.local_route = param('local_route', Parameter.Type.BOOL)
         if mode == 'command_test' and self.local_route:
             raise ValueError('local_route is only for stack mode')
-        self.far_route = param('far_route', False)
+        self.far_route = param('far_route', Parameter.Type.BOOL)
         if self.far_route and (mode != 'stack' or self.local_route):
             raise ValueError('far_route requires stack without local_route')
-        self.gate = NavigationGate(mode, param('command_timeout_s', .25), param('sensor_timeout_s', .5),
-                                   tuple(param(key, default) for key,default in zip(('vx_limit','vy_limit','wz_limit'),(.2,.1,.1))),
-                                   recovery_samples=param('localization_recovery_samples',5) if mode=='stack' else None,
-                                   tf_timeout=param('tf_timeout_s',.5))
-        self.path_recovery=PathRecovery(param('path_recovery_timeout_s',10.))
+        self.gate = NavigationGate(mode, param('command_timeout_s'), param('sensor_timeout_s'),
+                                   tuple(param(key) for key in ('vx_limit','vy_limit','wz_limit')),
+                                   recovery_samples=param('localization_recovery_samples', Parameter.Type.INTEGER) if mode=='stack' else None,
+                                   tf_timeout=param('tf_timeout_s'), max_linear_speed=param('max_linear_speed'))
+        self.path_recovery=PathRecovery(param('path_recovery_timeout_s'))
         self.path_recovery_state='READY'
-        self.gate.clock_required = param('require_clock_alignment', False)
+        self.gate.clock_required = param('require_clock_alignment', Parameter.Type.BOOL)
         if self.gate.clock_required:
-            self.create_subscription(String, param('time_status_topic', '/utlidar/time_alignment'), self.alignment_status, 1)
-        self.far_status_timeout = param('far_status_timeout_s', 1.5)
-        self.goals = GoalTracker(param('goal_tolerance_m', .25), param('goal_dwell_s', .5),
-            acceptable_m=param('goal_acceptable_m',float(self.get_parameter('goal_tolerance_m').value)),
-            far_mode=self.far_route, wait_budget_s=param('goal_wait_budget_s',10.),
-            progress_noise_bound_m=param('goal_progress_noise_bound_m',0.),
-            progress_window_s=param('goal_progress_window_s',1.),
-            progress_endpoint_s=param('goal_progress_endpoint_s',.15),
-            progress_route_tolerance_m=param('goal_progress_route_tolerance_m',.08),
-            progress_repeat_radius_m=param('goal_progress_repeat_radius_m',.2),
-            progress_repeat_excursion_m=param('goal_progress_repeat_excursion_m',.6),
-            progress_repeat_limit=param('goal_progress_repeat_limit',3),
+            self.create_subscription(String, param('time_status_topic', Parameter.Type.STRING), self.alignment_status, 1,event_callbacks=_SUB_EVENTS)
+        self.far_status_timeout = param('far_status_timeout_s')
+        self.goals = GoalTracker(param('goal_tolerance_m'), param('goal_dwell_s'),
+            acceptable_m=param('goal_acceptable_m'),
+            far_mode=self.far_route, wait_budget_s=param('goal_wait_budget_s'),
+            progress_noise_bound_m=param('goal_progress_noise_bound_m'),
+            progress_window_s=param('goal_progress_window_s'),
+            progress_endpoint_s=param('goal_progress_endpoint_s'),
+            progress_route_tolerance_m=param('goal_progress_route_tolerance_m'),
+            progress_repeat_radius_m=param('goal_progress_repeat_radius_m'),
+            progress_repeat_excursion_m=param('goal_progress_repeat_excursion_m'),
+            progress_repeat_limit=param('goal_progress_repeat_limit', Parameter.Type.INTEGER),
             progress_route_timeout_s=self.far_status_timeout,
-            settle_position_m=param('goal_settle_position_m',.02),settle_yaw_rad=param('goal_settle_yaw_rad',.05),settle_max_gap_s=self.gate.command_timeout)
+            settle_position_m=param('goal_settle_position_m'),settle_yaw_rad=param('goal_settle_yaw_rad'),settle_max_gap_s=self.gate.command_timeout)
         if self.far_route:self.path_recovery.timeout_s=self.goals.wait_budget_s
         self.stopped_observed=None
-        self.tick_period = param('tick_period_s', .02)
-        self.status_period = param('status_period_s', .2)
-        self.tf_check_period = param('tf_check_period_s', .2)
-        self.graph_check_period = param('graph_check_period_s', .2)
-        self.cancel_timeout = param('cancel_timeout_s', 1.)
-        self.cancel_retry = param('cancel_retry_s', .5)
+        self.tick_period = param('tick_period_s')
+        self.status_period = param('status_period_s')
+        self.tf_check_period = param('tf_check_period_s')
+        self.graph_check_period = param('graph_check_period_s')
+        self.cancel_timeout = param('cancel_timeout_s')
+        self.cancel_retry = param('cancel_retry_s')
         if any(not math.isfinite(v) or v <= 0 for v in (self.tick_period, self.status_period, self.tf_check_period, self.graph_check_period, self.far_status_timeout, self.cancel_timeout, self.cancel_retry)):
             raise ValueError('Bridge periods/timeouts must be finite and positive')
         self.last_status_publish = 0.
@@ -123,13 +136,13 @@ class NavigationBridge(Node):
         self.far_cancel_client = self.create_client(Trigger, '/far_planner/cancel_goal') if self.far_route else None
         self.pairing = LocalizationPairing(PairingConfig(
             max_age_s=self.gate.tf_timeout,
-            history_s=param('tf_pair_history_s', 1.),
-            max_samples=param('tf_pair_max_samples', 2048),
-            position_tolerance_m=param('tf_pair_position_tolerance_m', .001),
-            quaternion_tolerance=param('tf_pair_quaternion_tolerance', .001)))
+            history_s=param('tf_pair_history_s'),
+            max_samples=param('tf_pair_max_samples', Parameter.Type.INTEGER),
+            position_tolerance_m=param('tf_pair_position_tolerance_m'),
+            quaternion_tolerance=param('tf_pair_quaternion_tolerance')))
         self.session = uuid.uuid4().hex
-        self.mission_health = MissionHealth(param('mission_health_timeout_s', .5))
-        self.create_subscription(String, '/go2/mission/health', self.mission_observation, 1)
+        self.mission_health = MissionHealth(param('mission_health_timeout_s'))
+        self.create_subscription(String, '/go2/mission/health', self.mission_observation, 1,event_callbacks=_SUB_EVENTS)
         self.active_hint = False
         self.local_enabled = False
         self.last_odom_frame = ''
@@ -142,26 +155,26 @@ class NavigationBridge(Node):
         self.tf_error = "not_observed"
         self.tf_buffer = LocalizationBuffer(self.pairing,self.input_timing)
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 1)
-        self.ready_pub = self.create_publisher(String, '/go2/mission/readiness', 1)
-        self.typed_ready_pub = self.create_publisher(NavigationReadiness, '/go2/mission/readiness_typed', 1)
-        self.status_pub = self.create_publisher(String, '/go2/navigation/status', 1)
-        self.active_pub = self.create_publisher(Bool, '/navigation_active', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)) if self.local_route else None
-        self.create_subscription(TwistStamped, '/navigation/cmd_vel', self.command, 1)
-        self.create_subscription(String, '/go2/locomotion_status', self.locomotion, 1)
-        odom_depth=param('odometry_subscription_depth',512)
+        self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 1,event_callbacks=_PUB_EVENTS)
+        self.ready_pub = self.create_publisher(String, '/go2/mission/readiness', 1,event_callbacks=_PUB_EVENTS)
+        self.typed_ready_pub = self.create_publisher(NavigationReadiness, '/go2/mission/readiness_typed', 1,event_callbacks=_PUB_EVENTS)
+        self.status_pub = self.create_publisher(String, '/go2/navigation/status', 1,event_callbacks=_PUB_EVENTS)
+        self.active_pub = self.create_publisher(Bool, '/navigation_active', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),event_callbacks=_PUB_EVENTS) if self.local_route else None
+        self.create_subscription(TwistStamped, '/navigation/cmd_vel', self.command, 1,event_callbacks=_SUB_EVENTS)
+        self.create_subscription(String, '/go2/locomotion_status', self.locomotion, 1,event_callbacks=_SUB_EVENTS)
+        odom_depth=param('odometry_subscription_depth', Parameter.Type.INTEGER)
         if type(odom_depth) is not int or odom_depth<1:raise ValueError('odometry_subscription_depth must be positive integer')
         self.odometry_subscription=self.create_subscription(Odometry, '/state_estimation', self.odom,
-            QoSProfile(depth=odom_depth,reliability=ReliabilityPolicy.BEST_EFFORT))
-        self.create_subscription(Imu, param('imu_topic', '/utlidar/transformed_raw_imu'), self.imu, qos_profile_sensor_data)
-        self.create_subscription(PointCloud2, param('lidar_topic', '/utlidar/transformed_cloud'), self.cloud, qos_profile_sensor_data)
-        self.create_subscription(Path, '/path', self.path, 1)
-        self.create_subscription(Int8, '/stop', self.stop, 1)
+            QoSProfile(depth=odom_depth,reliability=ReliabilityPolicy.BEST_EFFORT),event_callbacks=_SUB_EVENTS)
+        self.create_subscription(Imu, param('imu_topic', Parameter.Type.STRING), self.imu, qos_profile_sensor_data,event_callbacks=_SUB_EVENTS)
+        self.create_subscription(PointCloud2, param('lidar_topic', Parameter.Type.STRING), self.cloud, qos_profile_sensor_data,event_callbacks=_SUB_EVENTS)
+        self.create_subscription(Path, '/path', self.path, 1,event_callbacks=_SUB_EVENTS)
+        self.create_subscription(Int8, '/stop', self.stop, 1,event_callbacks=_SUB_EVENTS)
         if self.far_route:
-            self.create_subscription(DiagnosticArray, '/far/planner_status', self.far_status, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            self.create_subscription(DiagnosticArray, '/far/planner_status', self.far_status, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),event_callbacks=_SUB_EVENTS)
         if not self.local_route:
-            self.create_subscription(String, '/go2/navigation/planner_heartbeat', self.active, 1)
-        self.create_subscription(PointStamped, '/goal_point' if self.far_route else '/way_point', self.goal, 1)
+            self.create_subscription(String, '/go2/navigation/planner_heartbeat', self.active, 1,event_callbacks=_SUB_EVENTS)
+        self.create_subscription(PointStamped, '/goal_point' if self.far_route else '/way_point', self.goal, 1,event_callbacks=_SUB_EVENTS)
         self.create_service(Trigger, '/go2/mission/cancel_navigation', self.cancel)
         self.create_service(Trigger, '/go2/mission/invalidate_navigation_goal', self.invalidate_goal)
         self.create_service(Trigger, '/go2/mission/resume_navigation', self.resume)
@@ -220,8 +233,8 @@ class NavigationBridge(Node):
         self.gate.accept((msg.twist.linear.x, msg.twist.linear.y, msg.twist.angular.z), self.header_age(msg), msg.header.frame_id, time.monotonic())
 
     def locomotion(self, msg):
-        self.gate.locomotion(locomotion_ready(msg.data), time.monotonic())
-        self.stopped_observed=locomotion_stopped(msg.data,time.monotonic_ns(),self.gate.command_timeout)
+        ready,self.stopped_observed=locomotion_evidence(msg.data,time.monotonic_ns(),self.gate.command_timeout)
+        self.gate.locomotion(ready, time.monotonic())
         if self.goals.far_mode and self.stopped_observed is None:
             self.goals.inside_since=None;self.goals.settle_anchor=None
 

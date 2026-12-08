@@ -58,6 +58,13 @@ def main():
                     assert info['own_publishers']==[] and info['own_clients']==[],info
                     assert info['velocity_samples']>100 and info['until_shutdown'],info
                     assert info['file_flush_period_s']==1.,info
+                    resources = [json.loads(row) for row in (capture/'resources.jsonl').read_text().splitlines()]
+                    assert len(resources) >= 2
+                    assert resources[-1]['cpu_ticks_per_core']
+                    assert all(len(ticks) == 8 for ticks in resources[-1]['cpu_ticks_per_core'].values())
+                    assert len(resources[-1]['background_processes']) <= 8
+                    assert isinstance(resources[-1]['cpu_cgroups'], list)
+                    assert all('leader_cpus_allowed' in proc for proc in resources[-1]['processes'])
                     # Buffered CSV still includes every delivered sample at SIGINT.
                     import csv
                     for filename,expected in [('odometry.csv',info['poses']),('velocity.csv',info['velocity_samples'])]:

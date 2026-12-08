@@ -1,3 +1,4 @@
+import heapq
 import json
 import math
 import os
@@ -41,7 +42,7 @@ def recording_config(path):
 
 
 class LaunchResourceSampler:
-    """Read-only /proc accounting for the recorder's own ROS launch tree."""
+    """Read-only CPU, memory and scheduling evidence for the ROS launch."""
     def __init__(self, root_pid=None, proc=Path('/proc')):
         self.root_pid=os.getppid() if root_pid is None else root_pid
         self.proc=Path(proc)
@@ -51,7 +52,7 @@ class LaunchResourceSampler:
 
     def sample(self):
         now=time.monotonic_ns()
-        records={};children={}
+        records={};children={};current={}
         try:
             entries=self.proc.iterdir()
         except OSError:
@@ -62,18 +63,23 @@ class LaunchResourceSampler:
                 stat=(base/'stat').read_text()
                 fields=stat[stat.rindex(')')+2:].split()
                 pid=int(base.name);ppid=int(fields[1])
-                records[pid]=(stat,fields)
+                key=(pid,int(fields[19])) # start ticks prevent PID reuse errors
+                cpu_ticks=int(fields[11])+int(fields[12])
+                prior=self.previous.get(key)
+                cpu_percent=None if prior is None or now<=prior[0] else max(0.,100*(cpu_ticks-prior[1])*1e9/(self.ticks*(now-prior[0])))
+                current[key]=(now,cpu_ticks)
+                records[pid]=(stat,fields,cpu_percent)
                 children.setdefault(ppid,[]).append(pid)
             except (OSError,ValueError,IndexError):
                 continue
-        pending=[self.root_pid];seen=set();processes=[];current={}
+        pending=[self.root_pid];seen=set();processes=[]
         while pending:
             pid=pending.pop()
             if pid in seen:continue
             seen.add(pid);pending.extend(children.get(pid,()))
             if pid not in records:continue
             try:
-                stat,fields=records[pid]
+                stat,fields,cpu_percent=records[pid]
                 name=stat[stat.index('(')+1:stat.rindex(')')]
                 try:
                     argv=(self.proc/str(pid)/'cmdline').read_bytes().split(b'\0')
@@ -82,16 +88,31 @@ class LaunchResourceSampler:
                     label=Path(next((arg for arg in args[1:] if arg.endswith('.py')),args[0])).name if executable.startswith('python') and args else executable
                 except OSError:
                     label=name
-                key=(pid,int(fields[19])) # start ticks prevent PID reuse errors
-                cpu_ticks=int(fields[11])+int(fields[12])
-                prior=self.previous.get(key)
-                cpu_percent=None if prior is None or now<=prior[0] else max(0.,100*(cpu_ticks-prior[1])*1e9/(self.ticks*(now-prior[0])))
-                current[key]=(now,cpu_ticks)
+                try:
+                    leader_cpus_allowed = sorted(os.sched_getaffinity(pid)) if self.proc == Path('/proc') else None
+                except OSError:
+                    leader_cpus_allowed = None
                 processes.append(dict(pid=pid,ppid=int(fields[1]),name=name,label=label,
-                    cpu_percent=cpu_percent,rss_kib=int(fields[21])*self.page_kib,threads=int(fields[17])))
+                    cpu_percent=cpu_percent,rss_kib=int(fields[21])*self.page_kib,threads=int(fields[17]),
+                    leader_cpus_allowed=leader_cpus_allowed, leader_last_cpu=int(fields[36]),
+                    leader_nice=int(fields[16]), leader_scheduler=int(fields[38])))
             except (ValueError,IndexError):
                 continue
         self.previous=current
+        background = heapq.nlargest(8, (
+            dict(pid=pid, name=stat[stat.index('(')+1:stat.rindex(')')],
+                 cpu_percent=cpu_percent)
+            for pid, (stat, _, cpu_percent) in records.items()
+            if pid not in seen and cpu_percent), key=lambda row: row['cpu_percent'])
+        # user/nice already include guest ticks. Keep the eight disjoint fields.
+        cpu_ticks_per_core = {}
+        try:
+            for line in (self.proc/'stat').read_text().splitlines():
+                key, *ticks = line.split()
+                if key.startswith('cpu') and key[3:].isdigit():
+                    cpu_ticks_per_core[key] = [int(value) for value in ticks[:8]]
+        except (OSError, ValueError):
+            pass
         memory={}
         try:
             for line in (self.proc/'meminfo').read_text().splitlines():
@@ -106,7 +127,40 @@ class LaunchResourceSampler:
                 if key in ('pswpin','pswpout','pgmajfault'):paging[key]=int(value)
         except (OSError,ValueError):pass
         return dict(mono_ns=now,root_pid=self.root_pid,root_seen=self.root_pid in records,
-                    processes=sorted(processes,key=lambda row:row['cpu_percent'] or 0,reverse=True),memory=memory,paging_counters=paging)
+                    processes=sorted(processes,key=lambda row:row['cpu_percent'] or 0,reverse=True),
+                    background_processes=background, cpu_ticks_per_core=cpu_ticks_per_core,
+                    cpu_cgroups=self.cpu_cgroups(), memory=memory, paging_counters=paging)
+
+    def cpu_cgroups(self):
+        """Capture quota and throttle counters for the launch and its ancestors."""
+        if self.proc != Path('/proc'):
+            return []
+        try:
+            groups = (self.proc / str(self.root_pid) / 'cgroup').read_text().splitlines()
+        except OSError:
+            return []
+        for line in groups:
+            if line.startswith('0::/'):
+                group_path = Path(line.removeprefix('0::/'))
+                break
+        else:
+            return []
+        result = []
+        for relative in (group_path, *group_path.parents):
+            row = {'path': '/' + ('' if relative == Path('.') else relative.as_posix())}
+            base = Path('/sys/fs/cgroup') / relative
+            for name in ('cpu.max', 'cpu.weight', 'cpuset.cpus.effective'):
+                try:
+                    row[name] = (base / name).read_text().strip()
+                except OSError:
+                    pass
+            try:
+                row['cpu.stat'] = {key: int(value) for key, value in
+                                   (line.split() for line in (base/'cpu.stat').read_text().splitlines())}
+            except (OSError, ValueError):
+                pass
+            result.append(row)
+        return result
 
 def atomic(path, value):
     path=Path(path);temp=path.with_suffix(path.suffix+'.tmp')
