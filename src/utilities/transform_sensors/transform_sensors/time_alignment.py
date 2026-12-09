@@ -1,3 +1,5 @@
+## @file time_alignment.py
+# @brief Bounded, ROS-independent alignment of a shared LiDAR/IMU clock.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -30,6 +32,7 @@ from dataclasses import dataclass
 import math
 
 
+## @brief Configure common-clock warmup, sample support, scan-span and source-age rejection limits.
 @dataclass(frozen=True)
 class AlignmentConfig:
     warmup_s: float = 2.0
@@ -40,6 +43,10 @@ class AlignmentConfig:
     min_cloud_samples: int = 5
     min_imu_samples: int = 100
 
+    ## @brief Reject invalid warmup, delay and sensor-dropout settings.
+    # @throws ValueError Raised with `name + ' must be finite and positive'`.
+    # @throws ValueError Raised with `name + ' must be a positive integer'`.
+    # @throws ValueError Raised with `'margin + max scan duration must be smaller than max age'`.
     def __post_init__(self):
         for name in ('warmup_s', 'margin_s', 'max_age_s', 'clock_jump_s', 'max_scan_duration_s'):
             value = getattr(self, name)
@@ -52,6 +59,7 @@ class AlignmentConfig:
             raise ValueError('margin + max scan duration must be smaller than max age')
 
 
+## @brief Qualify source timestamps through warmup, age and dropout state checks.
 class SensorTimeAlignment:
     """
     One session, one immutable offset, O(1) state; faults require restart.
@@ -61,6 +69,9 @@ class SensorTimeAlignment:
     A fault stops both streams, avoiding a discontinuity inside an active LIO.
     """
 
+    ## @brief Validate clock-map configuration and initialize its warmup/source-order state.
+    # @param config Configuration mapping governing this component; values are validated by the
+    #   owning loader.
     def __init__(self, config=AlignmentConfig()):
         self.config = config
         self.state = 'WARMUP'
@@ -75,6 +86,11 @@ class SensorTimeAlignment:
         self.dropped = {'cloud': 0, 'imu': 0}
         self.last_age_ns = {'cloud': None, 'imu': None}
 
+    ## @brief Reject and account for one stream sample without publishing a substitute timestamp.
+    # @param stream Original IMU/cloud stream identity whose rejected-sample count is updated.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @param fault Whether this rejected sample should also latch the explicit alignment fault.
+    # @details Updates stored `reason`, `state`.
     def _drop(self, stream, reason, fault=False):
         self.dropped[stream] += 1
         if self.state != 'FAULT':
@@ -83,6 +99,19 @@ class SensorTimeAlignment:
                 self.state = 'FAULT'
         return None
 
+    ## @brief Return mapped acquisition-start ns, or None during warmup/rejection.
+    # @param stream Original IMU/cloud stream identity retained for separate source-order
+    #   qualification.
+    # @param source_ns Original sensor acquisition timestamp in nanoseconds; not a callback-time
+    #   replacement.
+    # @param receive_ros_ns ROS-clock receipt timestamp in nanoseconds; distinct from source
+    #   acquisition time.
+    # @param receive_mono_ns Host-monotonic receipt timestamp in nanoseconds.
+    # @param span_ns Acquisition span in nanoseconds from the supplied sample start.
+    # @return Depending on the accepted/rejected branch: `self._drop(...)`, `mapped`.
+    # @details Updates stored `_last_receive`, `_first_mono`, `_minimum_offset`, `offset_ns`,
+    #   `state`, `reason`.
+    # @throws ValueError Raised with `'Unknown sensor stream: ' + str(stream)`.
     def map_stamp(self, stream, source_ns, receive_ros_ns, receive_mono_ns, span_ns=0):
         """Return mapped acquisition-start ns, or None during warmup/rejection."""
         if stream not in self.seen:
@@ -148,6 +177,9 @@ class SensorTimeAlignment:
         self.reason = ''
         return mapped
 
+    ## @brief Return a small snapshot without retaining messages or per-sample history.
+    # @return Mapping containing `state`, `reason`, `offset_ns`, `seen`, `accepted`, `dropped`,
+    #   `last_age_s`, `absolute_transport_latency_known`.
     def status(self):
         """Return a small snapshot without retaining messages or per-sample history."""
         return {

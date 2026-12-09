@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
+## @file nav_drift_analyze.py
+# @brief Offline relative drift analysis. Requires actual operator marks, no GT claims.
 """Offline relative drift analysis. Requires actual operator marks, no GT claims."""
 import argparse,csv,json,math,statistics
 from pathlib import Path
 from nav_capture_common import atomic
 
+## @brief Compute recorded endpoint displacement, excursion and unwrapped yaw change over the
+#   supplied interval.
+# @param rows Original measurement/status records to feed in order.
+# @return Depending on the accepted/rejected branch: `{'status': 'INSUFFICIENT_SAMPLES', 'samples':
+#   len(rows)}`, `{'samples': len(rows), 'duration_s': seconds, 'displacement_xyz_m':
+#   math.dist(xyz(first), xyz(last)), 'displacement_xy_m': math.hypot(last['x'] - first['x'],
+#   last['y'] - first['y']), 'max_distance_from_first_m': max((math.dist(xyz(first), xyz(r)) for r in
+#   rows)), 'yaw_change_deg': math.degrees(yaw[-1] - yaw[0]),
+#   'mean_odom_displacement_rate_m_per_min': math.dist(xyz(first), xyz(last)) * 60 / seconds if
+#   seconds > 0 else None}`.
 def metrics(rows):
  if len(rows)<2:return {'status':'INSUFFICIENT_SAMPLES','samples':len(rows)}
  first=rows[0];last=rows[-1];seconds=(last['t']-first['t'])/1e9
@@ -12,11 +24,23 @@ def metrics(rows):
  for r in rows[1:]:yaw.append(yaw[-1]+math.remainder(r['yaw']-yaw[-1],2*math.pi))
  return {'samples':len(rows),'duration_s':seconds,'displacement_xyz_m':math.dist(xyz(first),xyz(last)),'displacement_xy_m':math.hypot(last['x']-first['x'],last['y']-first['y']),'max_distance_from_first_m':max(math.dist(xyz(first),xyz(r)) for r in rows),'yaw_change_deg':math.degrees(yaw[-1]-yaw[0]),'mean_odom_displacement_rate_m_per_min':math.dist(xyz(first),xyz(last))*60/seconds if seconds>0 else None}
 
+## @brief Qualify nonoverlapping first/last stationary odometry windows and label their recording
+#   phases.
+# @param rows Original measurement/status records to feed in order.
+# @param config Recording configuration supplying stationary-window duration, displacement and yaw
+#   bounds.
+# @return Depending on the accepted/rejected branch: `{'valid': False, 'reason':
+#   'insufficient_odometry'}`, `checks`.
 def automatic_bookends(rows,config):
  if len(rows)<2:return {'valid':False,'reason':'insufficient_odometry'}
  span=round(config['stationary_window_s']*1e9)
  first=[r for r in rows if r['t']<=rows[0]['t']+span]
  last=[r for r in rows if r['t']>=rows[-1]['t']-span]
+ ## @brief Check a candidate stationary window's duration, spatial excursion and unwrapped yaw
+ #   range.
+ # @param window Ordered candidate stationary odometry window with original timestamps and measured
+ #   poses.
+ # @return Depending on the accepted/rejected branch: `dict(...)`, `report`.
  def stable(window):
   report=metrics(window)
   if len(window)<2:return dict(report,valid=False)
@@ -32,6 +56,9 @@ def automatic_bookends(rows,config):
   for r in rows:r['phase']='START_STATIONARY' if r['t']<=first[-1]['t'] else 'RETURN_STATIONARY' if r['t']>=last[0]['t'] else 'MOVING'
  return checks
 
+## @brief Analyze recorded stationary bookends and relative drift, writing reports without asserting
+#   external ground truth.
+# @details Invokes `(a.capture / 'DRIFT_REPORT.md').write_text` on the owned/configured resources.
 def main():
  p=argparse.ArgumentParser();p.add_argument('capture',type=Path);a=p.parse_args();rows=[];segments=[]
  with (a.capture/'odometry.csv').open() as f:

@@ -1,12 +1,25 @@
+/**
+ * @file vehicle_height_estimator_test.cpp
+ * @brief Vehicle height estimator test assertion fixtures and regression contracts.
+ */
 #include "far_planner/vehicle_height_estimator.h"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 
+/**
+ * @brief Reject a failed regression assertion with the diagnostic implemented by this fixture.
+ * @param[in] result Whether result is selected for this operation.
+ * @throws std::runtime_error when its explicit validation or runtime guard fails.
+ */
 static void Check(bool result) {
   if (!result) throw std::runtime_error("vehicle height regression");
 }
 
+/**
+ * @brief Run the assertions and fixtures for vehicle height estimator contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   VehicleHeightEstimator height(0.34f);
   Check(!height.initialized() && height.height() == 0.34f);

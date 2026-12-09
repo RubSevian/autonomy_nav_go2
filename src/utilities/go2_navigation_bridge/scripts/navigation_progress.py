@@ -1,3 +1,5 @@
+## @file navigation_progress.py
+# @brief Bounded route progress and repeated-attempt history, independent of ROS.
 """Bounded route progress and repeated-attempt history, independent of ROS.
 
 Planner revisions never count as travel. Cached canonical polylines keep their
@@ -9,10 +11,18 @@ from dataclasses import asdict
 from navigation_motion import MotionEvidence
 
 
+## @brief Compute Euclidean separation between the supplied geometric points.
+# @param a First metric XY route point.
+# @param b Second metric XY route point.
+# @return Result of `math.hypot(a[0] - b[0], a[1] - b[1])`.
 def distance(a,b):
     return math.hypot(a[0]-b[0],a[1]-b[1])
 
 
+## @brief Project the supplied point onto the declared geometric route/image representation.
+# @param points Ordered metric XY route vertices in the current route frame.
+# @param p Metric XY pose projected onto the route polyline.
+# @return `best`. Returns None on the no-value branch.
 def project(points,p):
     candidates=[];offset=0.
     for i,(a,b) in enumerate(zip(points,points[1:])):
@@ -32,7 +42,25 @@ def project(points,p):
     return best
 
 
+## @brief Keep bounded validated-route advancement and repeated-attempt evidence for one goal.
 class RouteProgress:
+    ## @brief Initialize bounded route and calibrated displacement evidence for one goal episode.
+    # @param noise_bound_m Noise bound m in metres in the operation declared coordinate frame.
+    # @param window_s Duration in seconds of the displacement-evidence window.
+    # @param endpoint_s Duration in seconds of each robust displacement endpoint estimate.
+    # @param route_tolerance_m Route tolerance m in metres in the operation declared coordinate
+    #   frame.
+    # @param repeat_radius_m Repeat radius m in metres in the operation declared coordinate frame.
+    # @param repeat_excursion_m Repeat excursion m in metres in the operation declared coordinate
+    #   frame.
+    # @param repeat_limit Maximum repeated no-progress episodes allowed by the explicit route
+    #   contract.
+    # @param route_capacity Maximum number of route records retained for this goal.
+    # @param history_capacity Maximum number of progress/repetition history entries retained.
+    # @details Invokes `self.reset` on the owned/configured resources.
+    # @throws ValueError Raised with `'Invalid route limit'`.
+    # @throws ValueError Raised with `'Excursion must leave the repeated region'`.
+    # @throws ValueError Raised with `'Invalid history limit'`.
     def __init__(self, *, noise_bound_m=None, window_s=1., endpoint_s=.15,
                  route_tolerance_m=.08, repeat_radius_m=.20,
                  repeat_excursion_m=.6, repeat_limit=3, route_capacity=32,
@@ -48,6 +76,10 @@ class RouteProgress:
         self.repeat_limit,self.route_capacity,self.history_capacity=repeat_limit,route_capacity,history_capacity
         self.reset()
 
+    ## @brief Clear validated routes, motion evidence and bounded repeat history.
+    # @details Updates stored `routes`, `route`, `route_stamp`, `reason`, `failure`,
+    #   `last_position`.
+    # @details Invokes `self.motion.reset` on the owned/configured resources.
     def reset(self):
         self.routes=[];self.route=None;self.route_stamp=0
         self.motion.reset();self.reason='NO_ROUTE';self.failure=None
@@ -56,10 +88,19 @@ class RouteProgress:
         self.checkpoints=[];self.credit_count=0;self.repeat_count=0
         self.waiting=False;self.last_stop=None;self.route_s=None
 
+    ## @brief Discard route validity and retain the explicit rejection reason.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @details Updates stored `route`, `route_stamp`, `last_route_sample`, `reason`.
+    # @details Invokes `self.motion.reset` on the owned/configured resources.
     def invalidate_route(self,reason='NO_ROUTE'):
         self.route=None;self.route_stamp=0;self.last_route_sample=None
         self.motion.reset();self.reason=reason
 
+    ## @brief Check whether two route records preserve the same geometric continuation.
+    # @param old Previously admitted metric XY route vertices.
+    # @param new New metric XY route vertices compared with the previous route's coverage and
+    #   endpoint.
+    # @return True if qualification succeeds; False if an explicit rejection branch is reached.
     def _compatible(self,old,new):
         # Every new vertex AND segment midpoint must lie on the stored route
         # in forward order. This prevents a shortcut from matching a detour.
@@ -73,6 +114,15 @@ class RouteProgress:
             last=q[1]
         return True
 
+    ## @brief Validate and retain one bounded route revision with its source timestamp.
+    # @param points Ordered finite metric XY route vertices, bounded to 2 through 256 points.
+    # @param stamp Original source timestamp or fixture stamp in the same units as its paired
+    #   samples.
+    # @return True if qualification succeeds; False if an explicit rejection branch is reached.
+    # @details Updates stored `failure`, `last_route_sample`, `last_allowed`, `route`,
+    #   `route_stamp`, `reason`.
+    # @details Invokes `self.motion.reset` on the owned/configured resources.
+    # @throws ValueError Raised with the explicit error branch.
     def set_route(self,points,stamp):
         if type(stamp) is not int or stamp<=self.route_stamp:return False
         try:
@@ -93,6 +143,12 @@ class RouteProgress:
         self.reason='ROUTE_AVAILABLE'
         return True
 
+    ## @brief Record a bounded route/motion checkpoint for repeated-attempt detection.
+    # @param p Metric XY position of the progress/repetition checkpoint.
+    # @param tangent Route tangent direction used to qualify repeated checkpoints along the same
+    #   route direction.
+    # @param kind Explicit checkpoint category used to compare only like repetition events.
+    # @details Updates stored `repeat_count`, `failure`.
     def _checkpoint(self,p,tangent,kind):
         if self.route is None:return
         for entry in self.checkpoints:
@@ -110,6 +166,19 @@ class RouteProgress:
         self.checkpoints.append(dict(route=self.route,kind=kind,p=p,direction=tangent,
                                      credit=self.credit_count,count=1))
 
+    ## @brief Evaluate fresh directed movement against current route progress and repeat history.
+    # @param x X coordinate in the function declared geometric frame.
+    # @param y Y coordinate in the function declared geometric frame.
+    # @param stamp Original source timestamp or fixture stamp in the same units as its paired
+    #   samples.
+    # @param age Original source-sample age used by this qualification window.
+    # @param allowed Whether current fresh authority permits qualification of this sample.
+    # @param direction Optional commanded XY motion direction used to reject measured progress
+    #   against commanded travel.
+    # @return Depending on the accepted/rejected branch: `False`, `credit`.
+    # @details Updates stored `reason`, `last_position`, `last_route_sample`, `last_allowed`,
+    #   `travel`, `stop_travel`.
+    # @details Invokes `self.motion.reset` on the owned/configured resources.
     def observe(self,x,y,stamp,age,allowed,direction=None):
         p=(x,y)
         result=self.motion.observe(x,y,stamp,age)
@@ -159,6 +228,9 @@ class RouteProgress:
             self._checkpoint(p,tangent,'travel');self.travel=0.
         return credit
 
+    ## @brief Pause displacement credit while preserving accumulated route/repeat evidence.
+    # @param waiting Whether motion evidence must be paused while retaining goal history.
+    # @details Updates stored `last_stop`, `stop_travel`, `waiting`.
     def stop(self,waiting):
         if waiting and not self.waiting and self.route is not None and self.last_position is not None:
             q=project(self.routes[self.route]['points'],self.last_position)
@@ -167,6 +239,10 @@ class RouteProgress:
                 self.last_stop=self.last_position;self.stop_travel=0.
         self.waiting=waiting
 
+    ## @brief Describe calibrated displacement, route advancement and bounded repeat state.
+    # @return Mapping containing `reason`, `failure`, `motion`, `calibrated`, `route_index`,
+    #   `route_s_m`, `route_count`, `progress_count`, `repeat_count`, `repeat_limit`,
+    #   `history_entries`.
     def snapshot(self):
         return dict(reason=self.reason,failure=self.failure,motion=asdict(self.motion.result),
                     calibrated=self.motion.noise_bound_m is not None,route_index=self.route,

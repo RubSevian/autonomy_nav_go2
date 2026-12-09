@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_sensor_audit.py
+# @brief Read-only rates/stamps/frames/TF audit. Publishes no velocity or robot commands.
 """Read-only rates/stamps/frames/TF audit. Publishes no velocity or robot commands."""
 import argparse
 import json
@@ -16,6 +18,10 @@ from std_msgs.msg import String
 from ament_index_python.packages import get_package_share_directory
 from navigation_profile import load_profile
 
+## @brief Passively audit configured sensor clock/layout freshness and navigation readiness for a
+#   bounded interval.
+# @details Invokes `output.write_text` on the owned/configured resources.
+# @throws ValueError Raised with `'seconds must be 0..600'`.
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--seconds',type=float,default=30.)
@@ -37,6 +43,10 @@ def main():
                     position_error_max_m=None, quaternion_error_max=None,
                     odom_samples_max=0, tf_samples_max=0,
                     command_enabled_count=0, nonzero_command_count=0, failures=[])
+    ## @brief Accumulate navigation readiness, localization-pair maxima and bounded post-readiness
+    #   failure evidence.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
+    # @param msg Original serialized sensor/NAV diagnostic object accumulated by audit name.
     def diagnostic(name,msg):
         try:
             value=json.loads(msg.data)
@@ -69,6 +79,11 @@ def main():
         except ValueError:pass
     node.create_subscription(String,sensors['time_status_topic'],lambda m:diagnostic('time_alignment',m),1)
     node.create_subscription(String,'/go2/navigation/status',lambda m:diagnostic('navigation_status',m),1)
+    ## @brief Record original header order and distinguish raw robot-clock deltas from mapped ROS
+    #   sample ages.
+    # @param topic ROS topic name identifying the recorded/queried stream.
+    # @param msg Original IMU or PointCloud2 sample retaining its source header and stream-specific
+    #   measured fields.
     def receive(topic,msg):
         raw=topic in raw_topics
         row=data.setdefault(topic,dict(count=0,first=time.monotonic(),last=0.,frames=[],stamp_backwards=0,invalid=0,

@@ -1,3 +1,5 @@
+## @file test_continuation_adapter.py
+# @brief Actual bridge tick and callbacks on fake I/O ports: no node or DDS init.
 """Actual bridge tick and callbacks on fake I/O ports: no node or DDS init."""
 from pathlib import Path
 import sys
@@ -12,7 +14,11 @@ from navigation_gate import NavigationGate
 from navigation_recovery import PathRecovery
 
 
+## @brief Group the continuation adapter regression cases and their isolated fixtures.
 class ContinuationAdapterTests(unittest.TestCase):
+    ## @brief Build a synthetic ready bridge with a replanning FAR goal and captured readiness
+    #   transports.
+    # @return Tuple containing `n`, `out`, `ready`.
     def node(self):
         gate=NavigationGate(limits=(.2,.1,.1))
         for name in ('lidar','imu','odom','tf','path','stop'):gate.observe(name,True,100.)
@@ -35,6 +41,8 @@ class ContinuationAdapterTests(unittest.TestCase):
              far_cancel_pending=False,far_cancel_future=None)
         return n,out,ready
 
+    ## @brief Run one fixed-time bridge tick and require typed/legacy authority envelopes to match.
+    # @param n Object exposing `typed_messages`, `legacy_messages` used by this operation.
     def tick(self,n):
         with patch('go2_navigation_bridge.time.monotonic',return_value=100.),patch('go2_navigation_bridge.time.monotonic_ns',return_value=100_000_000_000):
             NavigationBridge.tick(n)
@@ -44,6 +52,7 @@ class ContinuationAdapterTests(unittest.TestCase):
             for key,value in legacy.items():
                 self.assertEqual(list(typed.command) if key=='command' else getattr(typed,key),value)
 
+    ## @brief Verify pause revokes cached velocity and path.
     def test_pause_revokes_cached_velocity_and_path(self):
         n,out,_=self.node();self.tick(n)
         self.assertEqual(out[-1].twist.linear.x,0.)
@@ -52,6 +61,7 @@ class ContinuationAdapterTests(unittest.TestCase):
         self.assertTrue(n.gate.goal_received)
         self.assertEqual(n.goals.state,'REPLANNING')
 
+    ## @brief Verify resume needs new path and new velocity.
     def test_resume_needs_new_path_and_new_velocity(self):
         n,out,_=self.node();self.tick(n)
         n.goals.state='ACTIVE';self.tick(n)
@@ -70,18 +80,21 @@ class ContinuationAdapterTests(unittest.TestCase):
         with patch('go2_navigation_bridge.time.monotonic',return_value=100.):NavigationBridge.command(n,cmd)
         self.tick(n);self.assertEqual(out[-1].twist.linear.x,.1)
 
+    ## @brief Verify authority loss while paused revokes task.
     def test_authority_loss_while_paused_revokes_task(self):
         n,out,_=self.node();n.gate.locomotion(False,100.);self.tick(n)
         self.assertEqual(n.goals.state,'AUTHORITY_LOST')
         self.assertFalse(n.gate.goal_received);self.assertTrue(n.far_cancel_pending)
         self.assertEqual(out[-1].twist.linear.x,0.)
 
+    ## @brief Verify wait timeout stops and schedules far cancel.
     def test_wait_timeout_stops_and_schedules_far_cancel(self):
         n,out,_=self.node();n.goals.wait_spent=n.goals.wait_budget_s;self.tick(n)
         self.assertEqual(n.goals.state,'CONTINUATION_NOT_FOUND')
         self.assertFalse(n.gate.goal_received);self.assertTrue(n.far_cancel_pending)
         self.assertEqual(out[-1].twist.linear.x,0.)
 
+    ## @brief Verify stop heartbeat accounts pause before diagnostic arrives.
     def test_stop_heartbeat_accounts_pause_before_diagnostic_arrives(self):
         n,out,_=self.node();n.goals.state='ACTIVE'
         msg=NS(data=json.dumps(dict(observed_ns=99_990_000_000,session_id='far',active=False)))
@@ -90,6 +103,7 @@ class ContinuationAdapterTests(unittest.TestCase):
         self.assertEqual(n.goals.state,'REPLANNING')
         self.tick(n);self.assertEqual(out[-1].twist.linear.x,0.)
 
+    ## @brief Verify delayed stop heartbeat cannot undo newer route commit.
     def test_delayed_stop_heartbeat_cannot_undo_newer_route_commit(self):
         n,_,_=self.node();n.far_status_timeout=1.5;n.header_age=lambda msg:.01
         fields=dict(goal_original_x='1',goal_original_y='0',goal_original_z='0',goal_stamp_ns='10',reason_code='ROUTE_COMMITTED')
@@ -103,6 +117,7 @@ class ContinuationAdapterTests(unittest.TestCase):
             NavigationBridge.active(n,NS(data=json.dumps(dict(observed_ns=99_995_000_000,session_id='far',active=True))))
             self.assertEqual(n.goals.state,'ACTIVE');self.assertTrue(n.gate.active)
 
+    ## @brief Verify r3 motion report immediately breaks arrival window.
     def test_r3_motion_report_immediately_breaks_arrival_window(self):
         import yaml
         n,_,_=self.node();n.goals.state='ARRIVAL_CONFIRMING'
@@ -113,12 +128,14 @@ class ContinuationAdapterTests(unittest.TestCase):
             NavigationBridge.locomotion(n,NS(data=yaml.safe_dump(report)))
         self.assertIsNone(n.goals.inside_since);self.assertIsNone(n.goals.settle_anchor)
 
+    ## @brief Verify unconfirmed arrival cannot leave velocity authorized.
     def test_unconfirmed_arrival_cannot_leave_velocity_authorized(self):
         n,out,_=self.node();n.goals.state='ARRIVAL_NOT_CONFIRMED'
         self.tick(n)
         self.assertFalse(n.gate.goal_received);self.assertTrue(n.far_cancel_pending)
         self.assertEqual(out[-1].twist.linear.x,0.)
 
+    ## @brief Verify progress observation uses only actual unmasked navigation motion.
     def test_progress_observation_uses_only_actual_unmasked_navigation_motion(self):
         for locked in (False,True):
             n,out,_=self.node();n.goals.state='ACTIVE';n.goals.wait_spent=8.
@@ -132,17 +149,20 @@ class ContinuationAdapterTests(unittest.TestCase):
             self.assertEqual(n.goals.progress.last_allowed,not locked)
             self.assertEqual(out[-1].twist.linear.x,0. if locked else .1)
 
+    ## @brief Verify wait for fresh path is accounted in episode budget.
     def test_wait_for_fresh_path_is_accounted_in_episode_budget(self):
         n,out,_=self.node();n.goals.state='ACTIVE';n.gate.health['path']=None
         self.tick(n)
         self.assertTrue(n.goals.path_waiting)
         self.assertEqual(out[-1].twist.linear.x,0.)
 
+    ## @brief Verify new goal is rejected while old cancel is pending.
     def test_new_goal_is_rejected_while_old_cancel_is_pending(self):
         n,_,_=self.node();n.far_cancel_pending=True
         NavigationBridge.goal(n,None)
         self.assertEqual(n.goals.revision,1)
 
+    ## @brief Verify repetition and history limit revoke output and cancel far.
     def test_repetition_and_history_limit_revoke_output_and_cancel_far(self):
         for state in ('REPEATED_ATTEMPT','PROGRESS_HISTORY_EXHAUSTED'):
             n,out,_=self.node();n.goals.state=state

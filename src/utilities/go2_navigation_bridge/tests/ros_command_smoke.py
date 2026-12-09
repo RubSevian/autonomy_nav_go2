@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_command_smoke.py
+# @brief Isolated ROS command/service smoke; synthetic FSM, no robot/SDK/LowCmd node.
 """Isolated ROS command/service smoke; synthetic FSM, no robot/SDK/LowCmd node."""
 import os
 import json
@@ -32,6 +34,11 @@ stack=os.environ.get('NAV_SMOKE_STACK')=='1'
 stop_pub=n.create_publisher(Int8,'/stop',1)
 goal_pub=n.create_publisher(PointStamped,'/goal_point',1)
 cancel_calls=[]
+## @brief Record a synthetic FAR cancellation request and acknowledge its Trigger response.
+# @param req Unused compatibility argument accepted to match the existing callback, adapter or
+#   regression-fixture signature.
+# @param res Object exposing `success` used by this operation.
+# @return `res`.
 def cancel_goal(req,res):
     cancel_calls.append(True);res.success=True;return res
 cancel_srv=n.create_service(Trigger,'/far_planner/cancel_goal',cancel_goal)
@@ -48,6 +55,15 @@ active_pub=n.create_publisher(Bool,'/navigation_active',QoSProfile(depth=1,durab
 heartbeat_pub=n.create_publisher(String,'/go2/navigation/planner_heartbeat',1)
 bridge=Path(__file__).resolve().parents[1]/'scripts/go2_navigation_bridge.py'
 proc=subprocess.Popen([sys.executable,str(bridge),'--ros-args','-p','input_mode:='+('stack' if stack else 'command_test'),'-p','far_route:='+str(stack).lower()],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+## @brief Publish selected synthetic readiness/sensor/planner streams and spin for the requested
+#   test duration.
+# @param seconds Operand used in `time.monotonic() + seconds`.
+# @param value Operand used in `value is not None`.
+# @param active Current planner/operator active-state evidence.
+# @param cloud Whether to publish the synthetic LiDAR cloud stream during this interval.
+# @param planner Operand used in `planner is not None`.
+# @param goal Whether to publish synthetic operator goals during this interval.
+# @param tf_stream Whether the fixture publishes the corresponding original TF stream.
 def pump(seconds, value=None, active=True, cloud=True, planner=True, goal=True, tf_stream=True):
     until=time.monotonic()+seconds
     while time.monotonic()<until:
@@ -74,6 +90,8 @@ def pump(seconds, value=None, active=True, cloud=True, planner=True, goal=True, 
             msg.twist.linear.x,msg.twist.linear.y,msg.twist.angular.z=value
             requests.publish(msg)
         rclpy.spin_once(n,timeout_sec=.02)
+## @brief Call the named Trigger service and require a successful result within bounded waits.
+# @param name Stable identifier used in configuration lookup or diagnostics.
 def service(name):
     client=n.create_client(Trigger,name)
     assert client.wait_for_service(timeout_sec=3),name

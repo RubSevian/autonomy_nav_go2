@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file follower_refresh_regression.py
+# @brief Real follower process; synthetic inputs, isolated ROS domain (set externally).
 """Real follower process; synthetic inputs, isolated ROS domain (set externally)."""
 import json
 import os
@@ -18,6 +20,8 @@ from std_msgs.msg import Bool
 from visibility_graph_msg.msg import LocalPathConstraint
 
 
+## @brief Run one synthetic path-follower refresh regression for the requested motion model.
+# @param model Operand used in `'followerMotionModel:=' + model`.
 def run_case(model):
     child = subprocess.Popen([
         'ros2', 'run', 'local_planner', 'pathFollower', '--ros-args',
@@ -40,6 +44,10 @@ def run_case(model):
     node.create_subscription(TwistStamped, '/cmd_vel',
                              lambda msg: commands.append((time.monotonic(), msg.twist)), 10)
 
+    ## @brief Spin the regression node for a bounded duration while requiring the child follower to
+    #   remain alive.
+    # @param seconds Operand used in `time.monotonic() + seconds`.
+    # @throws AssertionError Raised with `'follower exited'`.
     def spin(seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
@@ -48,6 +56,13 @@ def run_case(model):
             rclpy.spin_once(node, timeout_sec=0.01)
 
     revision = 0
+    ## @brief Publish a new path/constraint revision with controlled delivery order and optional
+    #   stop/active refresh.
+    # @param x X coordinate in the function declared geometric frame.
+    # @param stop Whether this synthetic request asserts the existing stop input.
+    # @param repeat_active Whether the fixture repeats the original planner-active report.
+    # @param path_first Whether the fixture publishes path evidence before the corresponding
+    #   request.
     def send(x, stop=False, repeat_active=False, path_first=False):
         nonlocal revision
         odom = Odometry()
@@ -87,6 +102,10 @@ def run_case(model):
             path_pub.publish(path)
         spin(0.1)
 
+    ## @brief Wait for diagnostics covering the currently applied path revision rather than a stale
+    #   DDS sample.
+    # @return `values`.
+    # @throws AssertionError Raised with `'no diagnostic for current path revision'`.
     def latest_values():
         # Real telemetry is capped at 5 Hz. Assert the current applied path,
         # never the previously sampled revision during a DDS/refresh race.

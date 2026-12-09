@@ -1,7 +1,19 @@
+/**
+ * @file goal_handoff_test.cpp
+ * @brief Goal handoff test assertion fixtures and regression contracts.
+ */
 #include "far_planner/far_planner.h"
 #include <cassert>
 
+/**
+ * @brief Far goal contract test state and value representation used by this component.
+ */
 struct FARGoalContractTest {
+  /**
+   * @brief Run the owned processing loop until its configured completion or stop condition.
+   * @param[in,out] planner Planner exposing `goal_received_`, `has_goal_original_`,
+   *   `has_committed_route_`, `navigation_active_`, `PublishNavigationActive`.
+   */
   static void Run(FARMaster& planner) {
     auto a=std::make_shared<NavNode>(); auto b=std::make_shared<NavNode>();
     a->position=Point3D(0,0,0); b->position=Point3D(1,2,0);
@@ -26,6 +38,13 @@ struct FARGoalContractTest {
     assert(planner.navigation_active_ && !planner.has_committed_route_);
   }
 };
+/**
+ * @brief Run the assertions and fixtures for goal handoff contracts.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc,char** argv) {
   rclcpp::init(argc,argv);
   {

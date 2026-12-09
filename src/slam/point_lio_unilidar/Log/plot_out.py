@@ -1,3 +1,5 @@
+## @file plot_out.py
+# @brief Render the recorded plot out diagnostic series.
 # import matplotlib
 # matplotlib.use('Agg')
 import numpy as np

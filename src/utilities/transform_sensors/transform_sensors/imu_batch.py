@@ -1,3 +1,5 @@
+## @file imu_batch.py
+# @brief Consume a bounded IMU batch without changing packets or their metadata.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -21,6 +23,14 @@
 """Consume a bounded IMU batch without changing packets or their metadata."""
 
 
+## @brief Read a bounded batch through the installed subscription interface.
+# @param subscription Existing subscription from which already-queued samples may be taken.
+# @param first Already-received first sample; retained as part of the bounded batch.
+# @param info Original ROS middleware message information associated with the received sample.
+# @param consume Consumer invoked with each original IMU message and its receipt metadata.
+# @param limit Maximum number of queued messages/items consumed by this call.
+# @return `count`.
+# @throws ValueError Raised with `'invalid IMU batch limit'`.
 def drain_imu(subscription, first, info, consume, limit=8):
     """Read a bounded batch through the installed subscription interface."""
     if type(limit) is not int or not 1 <= limit <= 64:

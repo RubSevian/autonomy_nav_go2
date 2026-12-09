@@ -1,3 +1,5 @@
+## @file test_capture_diagnostics.py
+# @brief Reproduce the Jazzy diagnostic byte-field failure without ROS init/DDS.
 """Reproduce the Jazzy diagnostic byte-field failure without ROS init/DDS."""
 import json
 from pathlib import Path
@@ -8,7 +10,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from nav_capture_common import diagnostic_statuses
 from diagnostic_msgs.msg import DiagnosticArray,DiagnosticStatus,KeyValue
 
+## @brief Group the capture diagnostics regression cases and their isolated fixtures.
 class CaptureDiagnosticsTests(unittest.TestCase):
+    ## @brief Verify actual jazzy diagnostics are json serializable.
     def test_actual_jazzy_diagnostics_are_json_serializable(self):
         message=DiagnosticArray()
         for level in (DiagnosticStatus.OK,DiagnosticStatus.WARN,DiagnosticStatus.ERROR,DiagnosticStatus.STALE):

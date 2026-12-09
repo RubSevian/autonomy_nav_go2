@@ -1,3 +1,7 @@
+/**
+ * @file time_measure.h
+ * @brief Time measure interfaces, state and value helpers.
+ */
 #ifndef TIME_MEASURE_H
 #define TIME_MEASURE_H
 
@@ -12,6 +16,9 @@ typedef high_resolution_clock Clock;
 
 typedef unordered_map<string, time_point<Clock>> TimerInstant;
 
+/**
+ * @brief Time measure state and value representation used by this component.
+ */
 class TimeMeasure {
 private:
     TimerInstant timer_stack_;
@@ -19,6 +26,11 @@ public:
     TimeMeasure() = default;
     ~TimeMeasure() = default;
 
+    /**
+     * @brief Start time.
+     * @param[in] timer_name Timer name text used by this operation.
+     * @param[in] is_reset Whether is reset is selected for this operation.
+     */
     inline void start_time(const string& timer_name, const bool& is_reset=false) {
         const auto it = timer_stack_.find(timer_name);
         const auto start_time = Clock::now();
@@ -29,6 +41,12 @@ public:
         }
     }
 
+    /**
+     * @brief Consume a named timer and return its elapsed milliseconds, or -1 when no timer exists.
+     * @param[in] timer_name Timer name text used by this operation.
+     * @param[in] is_output Whether is output is selected for this operation.
+     * @return The `double` result computed from the accepted input values.
+     */
     inline double end_time(const string& timer_name, const bool& is_output=true) {
         const auto it = timer_stack_.find(timer_name);
         if (it != timer_stack_.end()) {
@@ -42,6 +60,11 @@ public:
         return -1.0;
     }
 
+    /**
+     * @brief Record time.
+     * @param[in] timer_name Timer name text used by this operation.
+     * @return The `double` result computed from the accepted input values.
+     */
     inline double record_time(const string& timer_name) {
         const auto it = timer_stack_.find(timer_name);
         if (it != timer_stack_.end()) {

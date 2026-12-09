@@ -1,3 +1,7 @@
+/**
+ * @file calibrate_imu.cpp
+ * @brief Calibrate imu component implementation and executable support.
+ */
 #include <unistd.h>
 
 #include <iostream>
@@ -30,6 +34,10 @@ double ang_bias_z = 0;
 double ang_z2x_proj = 0;
 double ang_z2y_proj = 0;
 
+/**
+ * @brief Accept IMU samples used by the calibration or processing component.
+ * @param[in] msg_in Msg in exposing `angular_velocity`, `linear_acceleration`.
+ */
 void imu_handler(const sensor_msgs::msg::Imu::ConstSharedPtr msg_in)
 {
   double theta = 15.1 / 180 * 3.1415926;   // Convert it to z-up
@@ -65,6 +73,9 @@ void imu_handler(const sensor_msgs::msg::Imu::ConstSharedPtr msg_in)
   }
 }
 
+/**
+ * @brief Write the current calibration values to their configured file.
+ */
 void serialize_to_file()
 {
   const char * homeDir = getenv("HOME");
@@ -82,6 +93,9 @@ void serialize_to_file()
   file.close();
 }
 
+/**
+ * @brief Estimate the configured IMU bias statistics from retained samples.
+ */
 void estimate_bias()
 {
     // Constant bias from static
@@ -155,6 +169,17 @@ void estimate_bias()
  * 35: StopMove, write file and exit (the loop breaks after writing)
  * exit
 */
+/**
+ * @brief Run the calibrate imu executable using its command-line and configuration inputs.
+ *
+ * @details State machine: 0-2: step to adjust (0) 2-15: purely static for calibrating bias (1),
+ *   start collecting data from 5s 15-35: z-axis at rotation_speed_rps (default about 40 deg/s) (2)
+ *   35: StopMove, write file and exit (the loop breaks after writing) exit
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_full_launch_smoke.py
+# @brief Start installed FAR launch in an isolated domain, with NO physical sensor input.
 """Start installed FAR launch in an isolated domain, with NO physical sensor input."""
 import json
 import os
@@ -42,6 +44,11 @@ with tempfile.TemporaryDirectory(prefix='nav-calibration-fixture-') as directory
         assert statuses and not statuses[-1]['navigation_ready'] and not statuses[-1]['command_enabled']
         assert not node.get_publishers_info_by_topic('/lowcmd')
         assert not node.get_publishers_info_by_topic('/api/sport/request')
+        ## @brief Fetch the requested live ROS parameters with bounded service and reply waits.
+        # @param name Stable identifier used in configuration lookup or diagnostics.
+        # @param keys Configuration parameter keys whose values are projected into the launch
+        #   fixture.
+        # @return `values`.
         def parameters(name,keys):
             client=node.create_client(GetParameters,'/'+name+'/get_parameters')
             assert client.wait_for_service(timeout_sec=5.)
@@ -60,6 +67,12 @@ with tempfile.TemporaryDirectory(prefix='nav-calibration-fixture-') as directory
         expected_parameters=component_parameters(profile)
         expected_parameters['localPlanner'].pop('pathFolder',None)
         expected_parameters['transform_everything']=profile['sensors']
+        ## @brief Convert supported ROS parameter wire types into their native scalar/list test
+        #   values.
+        # @param v Vector/command values consumed by the existing transform or publishing helper.
+        # @return Result of `{1: lambda: v.bool_value, 2: lambda: v.integer_value, 3: lambda:
+        #   v.double_value, 4: lambda: v.string_value, 7: lambda: list(v.integer_array_value), 8:
+        #   lambda: list(v.double_array_value)}.get(v.type, lambda: None)()`.
         def value_of(v):
             return {1:lambda:v.bool_value,2:lambda:v.integer_value,3:lambda:v.double_value,
                     4:lambda:v.string_value,7:lambda:list(v.integer_array_value),

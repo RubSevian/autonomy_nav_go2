@@ -1,8 +1,16 @@
+/**
+ * @file drive_widget.cpp
+ * @brief Drive widget component implementation and executable support.
+ */
 #include "drive_widget.h"
 
 namespace teleop_rviz_plugin
 {
 
+/**
+ * @brief Construct DriveWidget from the supplied dependencies and initial configuration.
+ * @param parent Unused by this implementation; retained by the declared interface.
+ */
 DriveWidget::DriveWidget( QWidget* parent )
   : QWidget( parent )
   , linear_velocity_( 0 )
@@ -15,6 +23,10 @@ DriveWidget::DriveWidget( QWidget* parent )
 {
 }
 
+/**
+ * @brief Paint the control pad and the current requested-velocity indicator.
+ * @param event Unused by this implementation; retained by the declared interface.
+ */
 void DriveWidget::paintEvent( QPaintEvent* event )
 {
   QColor background;
@@ -65,26 +77,51 @@ void DriveWidget::paintEvent( QPaintEvent* event )
   }
 }
 
+/**
+ * @brief Translate the current pointer position into held linear and angular velocity requests.
+ * @param event Incoming Qt paint or pointer event; the declared event type selects the available
+ *   fields.
+ */
 void DriveWidget::mouseMoveEvent( QMouseEvent* event )
 {
   sendVelocitiesFromMouse( event->x(), event->y(), width(), height() );
 }
 
+/**
+ * @brief Begin held-pointer control and update its requested velocity.
+ * @param event Incoming Qt paint or pointer event; the declared event type selects the available
+ *   fields.
+ */
 void DriveWidget::mousePressEvent( QMouseEvent* event )
 {
   sendVelocitiesFromMouse( event->x(), event->y(), width(), height() );
 }
 
+/**
+ * @brief Stop the pointer-driven velocity request when the pointer leaves the control pad.
+ * @param event Unused by this implementation; retained by the declared interface.
+ */
 void DriveWidget::leaveEvent( QEvent* event )
 {
   stop();
 }
 
+/**
+ * @brief Release held-pointer control and emit a zero velocity request.
+ * @param event Unused by this implementation; retained by the declared interface.
+ */
 void DriveWidget::mouseReleaseEvent( QMouseEvent* event )
 {
   stop();
 }
 
+/**
+ * @brief Convert control-pad pixel coordinates into scaled linear and angular requests.
+ * @param[in] x Pointer X coordinate in control-pad pixels.
+ * @param[in] y Pointer Y coordinate in control-pad pixels.
+ * @param[in] width Control-pad or image width in pixels for this coordinate conversion.
+ * @param[in] height Control-pad or image height in pixels for this coordinate conversion.
+ */
 void DriveWidget::sendVelocitiesFromMouse( int x, int y, int width, int height )
 {
   int size = (( width > height ) ? height : width );
@@ -112,6 +149,9 @@ void DriveWidget::sendVelocitiesFromMouse( int x, int y, int width, int height )
   update();
 }
 
+/**
+ * @brief Clear the requested movement and notify the output interface of the stopped request.
+ */
 void DriveWidget::stop()
 {
   linear_velocity_ = 0;

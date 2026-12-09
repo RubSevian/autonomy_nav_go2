@@ -1,3 +1,7 @@
+/**
+ * @file contour_detector.cpp
+ * @brief Contour detector component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -10,6 +14,11 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief Initialize configured component state and its middleware or geometry dependencies.
+ * @param[in] params Params value in the representation given by `const ContourDetectParams&
+ *   params`.
+ */
 void ContourDetector::Init(const ContourDetectParams& params) {
     cd_params_ = params;
     /* Allocate Pointcloud pointer memory */
@@ -28,6 +37,15 @@ void ContourDetector::Init(const ContourDetectParams& params) {
     VOXEL_DIM_INV = 1.0f / cd_params_.voxel_dim;
 }
 
+/**
+ * @brief Build terrain img and extract contour.
+ * @param[in] odom_node_ptr Graph node used as odom node ptr in the connectivity or route
+ *   calculation.
+ * @param[in] surround_cloud Surround cloud geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param realworl_contour Realworl contour geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void ContourDetector::BuildTerrainImgAndExtractContour(const NavNodePtr& odom_node_ptr,
                                                        const PointCloudPtr& surround_cloud,
                                                        std::vector<PointStack>& realworl_contour) {
@@ -39,6 +57,11 @@ void ContourDetector::BuildTerrainImgAndExtractContour(const NavNodePtr& odom_no
     this->ExtractContourFromImg(img_mat_, refined_contours_, realworl_contour);
 }
 
+/**
+ * @brief Update img mat with cloud.
+ * @param[in] pc Pc exposing `points`.
+ * @param img_mat Img mat value in the representation given by `cv::Mat& img_mat`.
+ */
 void ContourDetector::UpdateImgMatWithCloud(const PointCloudPtr& pc, cv::Mat& img_mat) {
     int row_idx, col_idx, inf_row, inf_col;
     const std::vector<int> inflate_vec{-1, 0, 1};
@@ -60,6 +83,11 @@ void ContourDetector::UpdateImgMatWithCloud(const PointCloudPtr& pc, cv::Mat& im
     if (cd_params_.is_save_img) this->SaveCurrentImg(img_mat);
 }
 
+/**
+ * @brief Resize the terrain image and apply the configured smoothing filter.
+ * @param[in] img Img exposing `convertTo`.
+ * @param Rimg Rimg value in the representation given by `cv::Mat& Rimg`.
+ */
 void ContourDetector::ResizeAndBlurImg(const cv::Mat& img, cv::Mat& Rimg) {
     img.convertTo(Rimg, CV_8UC1, 255);
     cv::resize(Rimg, Rimg, cv::Size(), cd_params_.kRatio, cd_params_.kRatio, 
@@ -69,6 +97,14 @@ void ContourDetector::ResizeAndBlurImg(const cv::Mat& img, cv::Mat& Rimg) {
     //cv::morphologyEx(Rimg, Rimg, cv::MORPH_CLOSE, getStructuringElement(cv::MORPH_RECT, cv::Size(cd_params_.kBlurSize+2, cd_params_.kBlurSize+2)));
 }
 
+/**
+ * @brief Extract contour from img.
+ * @param[in] img Img value in the representation given by `const cv::Mat& img`.
+ * @param img_contours Img contours geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param realworld_contour Realworld contour geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void ContourDetector::ExtractContourFromImg(const cv::Mat& img,
                                             std::vector<CVPointStack>& img_contours, 
                                             std::vector<PointStack>& realworld_contour)
@@ -79,6 +115,12 @@ void ContourDetector::ExtractContourFromImg(const cv::Mat& img,
     this->ConvertContoursToRealWorld(img_contours, realworld_contour);
 }
 
+/**
+ * @brief Convert contours to real world.
+ * @param[in] ori_contours Ori contours geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in,out] realWorld_contours Real world contours exposing `resize`.
+ */
 void ContourDetector::ConvertContoursToRealWorld(const std::vector<CVPointStack>& ori_contours,
                                                  std::vector<PointStack>& realWorld_contours)
 {
@@ -91,6 +133,11 @@ void ContourDetector::ConvertContoursToRealWorld(const std::vector<CVPointStack>
 }
 
 
+/**
+ * @brief Display detected contour corners with the associated terrain image.
+ * @param[in] img_mat Unused by this implementation; retained by the declared interface.
+ * @param[in] pc Pc exposing `points`.
+ */
 void ContourDetector::ShowCornerImage(const cv::Mat& img_mat, const PointCloudPtr& pc) {
     cv::Mat dst = cv::Mat::zeros(MAT_RESIZE, MAT_RESIZE, CV_8UC3);
     const int circle_size = (int)(cd_params_.kRatio*1.5);
@@ -111,6 +158,11 @@ void ContourDetector::ShowCornerImage(const cv::Mat& img_mat, const PointCloudPt
     cv::waitKey(30);
 }
 
+/**
+ * @brief Extract refined contours.
+ * @param[in] imgIn Img in value in the representation given by `const cv::Mat& imgIn`.
+ * @param[in,out] refined_contours Refined contours exposing `resize`.
+ */
 void ContourDetector::ExtractRefinedContours(const cv::Mat& imgIn,
                                             std::vector<CVPointStack>& refined_contours) 
 { 
@@ -130,6 +182,11 @@ void ContourDetector::ExtractRefinedContours(const cv::Mat& imgIn,
     this->AdjecentDistanceFilter(refined_contours);
 }
 
+/**
+ * @brief Remove contour vertices that are too close to their adjacent samples.
+ * @param[in,out] contoursInOut Contours in out geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void ContourDetector::AdjecentDistanceFilter(std::vector<CVPointStack>& contoursInOut) {
     /* filter out vertices that are overlapped with neighbor */
     std::unordered_set<int> remove_idxs;
@@ -164,6 +221,11 @@ void ContourDetector::AdjecentDistanceFilter(std::vector<CVPointStack>& contours
     }
 }
 
+/**
+ * @brief Filter image contours using their topology and nesting relationships.
+ * @param[in,out] contoursInOut Contours in out geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void ContourDetector::TopoFilterContours(std::vector<CVPointStack>& contoursInOut) {
     std::unordered_set<int> remove_idxs;
     for (std::size_t i=0; i<contoursInOut.size(); i++) {

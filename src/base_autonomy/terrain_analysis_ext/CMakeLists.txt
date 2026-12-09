@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for terrain_analysis_ext.
 cmake_minimum_required(VERSION 3.5)
 project(terrain_analysis_ext)
 

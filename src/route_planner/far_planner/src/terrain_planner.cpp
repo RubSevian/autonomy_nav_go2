@@ -1,3 +1,7 @@
+/**
+ * @file terrain_planner.cpp
+ * @brief Terrain planner component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -9,6 +13,12 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] params Params value in the representation given by `const TerrainPlannerParams&
+ *   params`.
+ */
 void TerrainPlanner::Init(const rclcpp::Node::SharedPtr nh, const TerrainPlannerParams& params) {
     nh_ = nh;
     tp_params_ = params;
@@ -26,6 +36,10 @@ void TerrainPlanner::Init(const rclcpp::Node::SharedPtr nh, const TerrainPlanner
     terrain_map_pub_  = nh_->create_publisher<sensor_msgs::msg::PointCloud2>("/local_terrain_map_debug", 5);
 }
 
+/**
+ * @brief Update center node.
+ * @param[in] node_ptr Node ptr exposing `position`.
+ */
 void TerrainPlanner::UpdateCenterNode(const NavNodePtr& node_ptr) {
     if (node_ptr == NULL) return;
     center_node_prt_ = node_ptr, center_pos_ = node_ptr->position;
@@ -39,6 +53,10 @@ void TerrainPlanner::UpdateCenterNode(const NavNodePtr& node_ptr) {
     this->ResetGridsOccupancy();
 }
 
+/**
+ * @brief Replace the configured local terrain obs cloud.
+ * @param[in] obsCloudIn Obs cloud in exposing `points`.
+ */
 void TerrainPlanner::SetLocalTerrainObsCloud(const PointCloudPtr& obsCloudIn) {
     if (!is_grids_init_ || obsCloudIn->empty()) return;
     const int N_IF = tp_params_.inflate_size;
@@ -59,6 +77,9 @@ void TerrainPlanner::SetLocalTerrainObsCloud(const PointCloudPtr& obsCloudIn) {
     this->GridVisualCloud();
 }
 
+/**
+ * @brief Construct the point-cloud visualization of the selected grid cells.
+ */
 void TerrainPlanner::GridVisualCloud() {
     if (!is_grids_init_) return;
     PointCloudPtr temp_cloud_ptr(new pcl::PointCloud<PCLPoint>());
@@ -75,6 +96,15 @@ void TerrainPlanner::GridVisualCloud() {
     terrain_map_pub_->publish(msg_pc);
 }
 
+/**
+ * @brief Search initialized terrain cells between two positions and replace the output path on
+ *   success.
+ * @param[in] from_p From p exposing `x`, `y`.
+ * @param[in] to_p To p exposing `x`, `y`.
+ * @param[in,out] path Path geometry or filesystem path handled by this operation, as identified by
+ *   its declared type.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool TerrainPlanner::PlanPathFromPToP(const Point3D& from_p, const Point3D& to_p, PointStack& path) {
     path.clear();
     if (!is_grids_init_) return false;
@@ -151,6 +181,12 @@ bool TerrainPlanner::PlanPathFromPToP(const Point3D& from_p, const Point3D& to_p
 }
 
 
+/**
+ * @brief Extract path.
+ * @param[in] end_ptr Graph node used as end ptr in the connectivity or route calculation.
+ * @param[in,out] path Path geometry or filesystem path handled by this operation, as identified by
+ *   its declared type.
+ */
 void TerrainPlanner::ExtractPath(const TerrainNodePtr& end_ptr, PointStack& path) {
     path.clear();
     TerrainNodePtr cur_ptr = end_ptr;
@@ -165,6 +201,9 @@ void TerrainPlanner::ExtractPath(const TerrainNodePtr& end_ptr, PointStack& path
     std::reverse(path.begin(), path.end());
 }
 
+/**
+ * @brief Publish accumulated terrain paths as line markers and clear the visualization stack.
+ */
 void TerrainPlanner::VisualPaths() {
     Marker terrain_paths_marker;
     terrain_paths_marker.type = Marker::LINE_LIST;

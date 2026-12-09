@@ -1,8 +1,16 @@
+/**
+ * @file bounded_sensor_queue_test.cpp
+ * @brief Bounded sensor queue test assertion fixtures and regression contracts.
+ */
 #include "bounded_sensor_queue.hpp"
 #include <cassert>
 #include <deque>
 #include <iostream>
 
+/**
+ * @brief Run the assertions and fixtures for bounded sensor queue contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
     std::deque<int> scans{0}, times{1000};
     // Overload while sync holds scan0: newest history remains paired; scan0

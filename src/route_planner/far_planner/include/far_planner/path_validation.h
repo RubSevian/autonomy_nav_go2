@@ -1,3 +1,7 @@
+/**
+ * @file path_validation.h
+ * @brief Path validation interfaces, state and value helpers.
+ */
 #ifndef FAR_PATH_VALIDATION_H
 #define FAR_PATH_VALIDATION_H
 
@@ -12,6 +16,9 @@
 
 namespace FARPathValidation {
 
+/**
+ * @brief Status states and diagnostic values.
+ */
 enum class Status {
   OK,
   INITIAL_NULL_PARENT,
@@ -25,6 +32,11 @@ enum class Status {
   NO_VALID_PATH,
 };
 
+/**
+ * @brief Format the represented value for diagnostics.
+ * @param[in] status Status value in the representation given by `Status status`.
+ * @return The formatted or selected text value defined by this operation.
+ */
 inline const char* ToString(Status status) {
   switch (status) {
     case Status::OK: return "OK";
@@ -41,19 +53,38 @@ inline const char* ToString(Status status) {
   return "INVALID_PARENT_CHAIN";
 }
 
+/**
+ * @brief Result state and value representation used by this component.
+ */
 struct Result {
   Status status = Status::NO_VALID_PATH;
   std::vector<NavNodePtr> path;
   std::size_t hops = 0;
   std::string detail;
+  /**
+   * @brief Read ok from the current stored state.
+   * @return The result of `status == Status::OK`.
+   */
   bool ok() const { return status == Status::OK; }
 };
 
+/**
+ * @brief Check whether finite node holds for the supplied state.
+ * @param[in] node ROS node or graph node addressed by this operation; the declared type determines
+ *   which.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 inline bool IsFiniteNode(const NavNodePtr& node) {
   return node && std::isfinite(node->position.x) && std::isfinite(node->position.y) &&
          std::isfinite(node->position.z) && std::isfinite(node->position.intensity);
 }
 
+/**
+ * @brief Validate route.
+ * @param[in] route Graph node used as route in the connectivity or route calculation.
+ * @param[in] min_size Min size value in the representation given by `std::size_t min_size`.
+ * @return Current `result` value.
+ */
 inline Result ValidateRoute(const std::vector<NavNodePtr>& route, std::size_t min_size = 2) {
   Result result;
   if (route.size() < min_size) {
@@ -79,6 +110,15 @@ inline Result ValidateRoute(const std::vector<NavNodePtr>& route, std::size_t mi
   return result;
 }
 
+/**
+ * @brief Reconstruct the parent-chain route and validate its geometry before handoff.
+ * @param[in] goal Graph node used as goal in the connectivity or route calculation.
+ * @param[in] free_navigation Whether free navigation is selected for this operation.
+ * @param[in] expected_root Graph node used as expected root in the connectivity or route
+ *   calculation.
+ * @param[in] max_hops Max hops value in the representation given by `std::size_t max_hops`.
+ * @return Current `result` value.
+ */
 inline Result ReconstructAndValidate(const NavNodePtr& goal, bool free_navigation,
                                      const NavNodePtr& expected_root,
                                      std::size_t max_hops = 4096) {

@@ -1,3 +1,7 @@
+/**
+ * @file pathFollower.cpp
+ * @brief Path follower component implementation and executable support.
+ */
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,6 +184,9 @@ std::chrono::steady_clock::time_point lastPathReceive;
 nav_msgs::msg::Path path;
 rclcpp::Node::SharedPtr nh;
 
+/**
+ * @brief Reset narrow heading lock.
+ */
 void resetNarrowHeadingLock() {
   narrowHeadingLocked = false;
   desiredNarrowHeading = 0.0;
@@ -189,10 +196,18 @@ void resetNarrowHeadingLock() {
   selectedNarrowDirection = 0;
 }
 
+/**
+ * @brief Convert a ROS seconds/nanoseconds stamp into the path-identity timestamp key.
+ * @param[in] stamp Stamp exposing `sec`, `nanosec`.
+ * @return The `local_planner::StampKey` result computed from the accepted input values.
+ */
 local_planner::StampKey stampKey(const builtin_interfaces::msg::Time& stamp) {
   return {stamp.sec, stamp.nanosec};
 }
 
+/**
+ * @brief Refresh constraint match.
+ */
 void refreshConstraintMatch() {
   constraintMatchesPath = false;
   if (!pathReceived || !constraintReceived || !constraintValid) return;
@@ -210,6 +225,10 @@ void refreshConstraintMatch() {
   }
 }
 
+/**
+ * @brief Apply constraint.
+ * @param[in] message Diagnostic text or incoming middleware message handled by this interface.
+ */
 void applyConstraint(
     const visibility_graph_msg::msg::LocalPathConstraint::ConstSharedPtr message) {
   if (constraintReceived && message->path_revision < latestConstraint.path_revision) return;
@@ -234,6 +253,10 @@ void applyConstraint(
 }
 
 
+/**
+ * @brief Handle incoming odom data and update the component state used by its processing loop.
+ * @param[in] odomIn Odom in exposing `pose`, `header`, `twist`.
+ */
 void odomHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odomIn)
 {
   const auto& position = odomIn->pose.pose.position;
@@ -278,6 +301,10 @@ void odomHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odomIn)
   }
 }
 
+/**
+ * @brief Apply path.
+ * @param[in] pathIn Path in exposing `header`, `poses`.
+ */
 void applyPath(const nav_msgs::msg::Path::ConstSharedPtr pathIn)
 {
   if (!navigationActive) return;
@@ -415,6 +442,9 @@ void applyPath(const nav_msgs::msg::Path::ConstSharedPtr pathIn)
 visibility_graph_msg::msg::LocalPathConstraint::ConstSharedPtr pendingConstraint;
 nav_msgs::msg::Path::ConstSharedPtr pendingPath;
 
+/**
+ * @brief Apply pending route.
+ */
 void applyPendingRoute() {
   if (!pendingPath || !pendingConstraint) return;
   const auto& a = pendingPath->header.stamp;
@@ -426,6 +456,11 @@ void applyPendingRoute() {
   pendingConstraint.reset();
 }
 
+/**
+ * @brief Handle incoming constraint data and update the component state used by its processing
+ *   loop.
+ * @param[in] message Diagnostic text or incoming middleware message handled by this interface.
+ */
 void constraintHandler(
     const visibility_graph_msg::msg::LocalPathConstraint::ConstSharedPtr message) {
   if (constraintReceived && message->path_revision < latestConstraint.path_revision) return;
@@ -433,6 +468,10 @@ void constraintHandler(
   applyPendingRoute();
 }
 
+/**
+ * @brief Handle incoming path data and update the component state used by its processing loop.
+ * @param[in] message Diagnostic text or incoming middleware message handled by this interface.
+ */
 void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr message) {
   if (!navigationActive) return;
   // Revocations and invalid frames take effect without waiting for metadata.
@@ -450,6 +489,11 @@ void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr message) {
   applyPendingRoute();
 }
 
+/**
+ * @brief Handle incoming navigation active data and update the component state used by its
+ *   processing loop.
+ * @param[in] active Whether the supplied operation or ownership evidence is currently active.
+ */
 void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
 {
   navigationActive = active->data;
@@ -471,6 +515,10 @@ void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
   }
 }
 
+/**
+ * @brief Handle incoming joystick data and update the component state used by its processing loop.
+ * @param[in] joy Joy exposing `axes`.
+ */
 void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 {
   joyTime = nh->now().seconds(); 
@@ -503,6 +551,11 @@ void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
   }
 }
 
+/**
+ * @brief Handle incoming speed data and update the component state used by its processing loop.
+ * @param[in] speed Speed value in the representation given by `const
+ *   std_msgs::msg::Float32::ConstSharedPtr speed`.
+ */
 void speedHandler(const std_msgs::msg::Float32::ConstSharedPtr speed)
 {
   double speedTime = nh->now().seconds();
@@ -514,11 +567,26 @@ void speedHandler(const std_msgs::msg::Float32::ConstSharedPtr speed)
   }
 }
 
+/**
+ * @brief Handle incoming stop data and update the component state used by its processing loop.
+ * @param[in] stop Stop value in the representation given by `const
+ *   std_msgs::msg::Int8::ConstSharedPtr stop`.
+ */
 void stopHandler(const std_msgs::msg::Int8::ConstSharedPtr stop)
 {
   safetyStop = stop->data;
 }
 
+/**
+ * @brief Run the path follower executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::runtime_error when its explicit validation or runtime guard fails.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

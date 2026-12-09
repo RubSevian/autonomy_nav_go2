@@ -1,7 +1,15 @@
+/**
+ * @file queued_goal_lifecycle_test.cpp
+ * @brief Queued goal lifecycle test assertion fixtures and regression contracts.
+ */
 #include "far_planner/queued_goal_lifecycle.h"
 #include <cassert>
 #include <iostream>
 
+/**
+ * @brief Run the assertions and fixtures for queued goal lifecycle contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   QueuedGoalLifecycle lifecycle;
   lifecycle.Queue();

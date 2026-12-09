@@ -1,8 +1,16 @@
+/**
+ * @file velocity_observation_test.cpp
+ * @brief Velocity observation test assertion fixtures and regression contracts.
+ */
 #include "velocity_observation.hpp"
 #include <Eigen/Geometry>
 #include <cassert>
 #include <limits>
 
+/**
+ * @brief Run the assertions and fixtures for velocity observation contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   using namespace point_lio_diagnostics;
   const Eigen::Matrix3d r = Eigen::AngleAxisd(.7, Eigen::Vector3d(.2, .5, .8).normalized()).toRotationMatrix();

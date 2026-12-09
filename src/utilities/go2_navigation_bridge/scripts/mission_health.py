@@ -1,8 +1,14 @@
+## @file mission_health.py
+# @brief Single-source mission health lease; cannot renew a stale observation.
 """Single-source mission health lease; cannot renew a stale observation."""
 import json
 import math
 
+## @brief Track sole-producer mission ownership, readiness and base-lock authorization leases.
 class MissionHealth:
+    ## @brief Initialize mission-producer ownership, ordered lease and base-lock evidence.
+    # @param ttl Maximum accepted age of the producer evidence in seconds.
+    # @throws ValueError Raised with `'mission health TTL must be positive'`.
     def __init__(self, ttl):
         if not math.isfinite(ttl) or ttl <= 0:
             raise ValueError('mission health TTL must be positive')
@@ -14,12 +20,23 @@ class MissionHealth:
         self.return_target = None
         self.lock_owner = None
 
+    ## @brief Track the sole mission publisher and invalidate changed producer identity.
+    # @param gids Observed publisher GIDs from the current ROS graph snapshot.
+    # @param now_ns Current host-monotonic time in nanoseconds.
+    # @details Updates stored `owner_since`.
     def graph(self, gids, now_ns):
         gid = bytes(gids[0]) if len(gids) == 1 else None
         if gid != self.gid:
             self.gid, self.session, self.stamp, self.ready = gid, '', 0, False
             self.owner_since = now_ns
 
+    ## @brief Accept only ordered fresh health data from the current mission and NAV session.
+    # @param text Serialized JSON mission-health lease carrying session, owner and original
+    #   observation identity.
+    # @param gid GID of the publisher that produced the observed status.
+    # @param now_ns Current host-monotonic time in nanoseconds.
+    # @param nav_session Current navigation session identity to which the evidence must belong.
+    # @details Updates stored `ready`, `base_locked`, `lock_owner`.
     def observe(self, text, gid, now_ns, nav_session):
         try:
             d = json.loads(text)
@@ -63,6 +80,11 @@ class MissionHealth:
         except (ValueError, TypeError, KeyError):
             self.ready = False
 
+    ## @brief Check the accepted mission lease against current time and NAV session identity.
+    # @param now_ns Current host-monotonic time in nanoseconds.
+    # @param nav_session Current navigation session identity to which the evidence must belong.
+    # @return Boolean result of `self.gid is not None and self.ready and (self.nav == nav_session)
+    #   and (0 <= (now_ns - self.stamp) / 1000000000.0 <= self.ttl)`.
     def valid(self, now_ns, nav_session):
         return (self.gid is not None and self.ready and self.nav == nav_session
                 and 0 <= (now_ns-self.stamp)/1e9 <= self.ttl)

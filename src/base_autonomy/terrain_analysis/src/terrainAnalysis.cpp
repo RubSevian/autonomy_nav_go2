@@ -1,3 +1,7 @@
+/**
+ * @file terrainAnalysis.cpp
+ * @brief Terrain analysis component implementation and executable support.
+ */
 #include <math.h>
 #include <pcl/filters/voxel_grid.h>
 #include <pcl/kdtree/kdtree_flann.h>
@@ -118,6 +122,10 @@ float sinVehicleYaw = 0, cosVehicleYaw = 0;
 pcl::VoxelGrid<pcl::PointXYZI> downSizeFilter;
 
 // state estimation callback function
+/**
+ * @brief state estimation callback function.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   double roll, pitch, yaw;
@@ -154,6 +162,10 @@ void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 }
 
 // registered laser scan callback function
+/**
+ * @brief registered laser scan callback function.
+ * @param[in] laserCloud2 Laser cloud2 exposing `header`.
+ */
 void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laserCloud2)
 {
   laserCloudTime = rclcpp::Time(laserCloud2->header.stamp).seconds();
@@ -193,6 +205,10 @@ void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laser
 }
 
 // joystick callback function
+/**
+ * @brief joystick callback function.
+ * @param[in] joy Joy exposing `buttons`.
+ */
 void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 {
   if (joy->buttons[5] > 0.5) {
@@ -202,6 +218,11 @@ void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 }
 
 // cloud clearing callback function
+/**
+ * @brief cloud clearing callback function.
+ * @param[in] dis Dis value in the representation given by `const
+ *   std_msgs::msg::Float32::ConstSharedPtr dis`.
+ */
 void clearingHandler(const std_msgs::msg::Float32::ConstSharedPtr dis)
 {
   noDataInited = 0;
@@ -209,6 +230,11 @@ void clearingHandler(const std_msgs::msg::Float32::ConstSharedPtr dis)
   clearingCloud = true;
 }
 
+/**
+ * @brief Configure parameters.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @return Current `worldFrame` value.
+ */
 std::string configureParameters(const rclcpp::Node::SharedPtr & nh)
 {
   string worldFrame = "map";
@@ -280,6 +306,13 @@ std::string configureParameters(const rclcpp::Node::SharedPtr & nh)
   return worldFrame;
 }
 
+/**
+ * @brief Run the terrain analysis executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char **argv)
 {
   rclcpp::init(argc, argv);

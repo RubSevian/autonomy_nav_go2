@@ -1,3 +1,7 @@
+/**
+ * @file so3_math.h
+ * @brief So3 math interfaces, state and value helpers.
+ */
 #ifndef SO3_MATH_H
 #define SO3_MATH_H
 
@@ -6,8 +10,18 @@
 
 // #include <common_lib.h>
 
+/**
+ * @def SKEW_SYM_MATRX
+ * @brief Expand the row-ordered coefficients of the vector cross-product skew matrix.
+ * @param v Three-element vector; indexed expressions are evaluated repeatedly.
+ */
 #define SKEW_SYM_MATRX(v) 0.0,-v[2],v[1],v[2],0.0,-v[0],-v[1],v[0],0.0
 
+/**
+ * @brief Construct the skew-symmetric matrix representing the vector cross product.
+ * @param[in] v V geometry in the coordinate system of the other supplied geometry values.
+ * @return Current `skew_sym_mat` value.
+ */
 template<typename T>
 Eigen::Matrix<T, 3, 3> skew_sym_mat(const Eigen::Matrix<T, 3, 1> &v)
 {
@@ -16,6 +30,11 @@ Eigen::Matrix<T, 3, 3> skew_sym_mat(const Eigen::Matrix<T, 3, 1> &v)
     return skew_sym_mat;
 }
 
+/**
+ * @brief Map a rotation vector into a three-dimensional rotation matrix.
+ * @param[in] ang Ang exposing `norm`.
+ * @return The `Eigen::Matrix<T, 3, 3>` result computed from the accepted input values.
+ */
 template<typename T>
 Eigen::Matrix<T, 3, 3> Exp(const Eigen::Matrix<T, 3, 1> &&ang)
 {
@@ -35,6 +54,12 @@ Eigen::Matrix<T, 3, 3> Exp(const Eigen::Matrix<T, 3, 1> &&ang)
     }
 }
 
+/**
+ * @brief Map a rotation vector into a three-dimensional rotation matrix.
+ * @param[in] ang_vel Ang vel exposing `norm`.
+ * @param[in] dt Elapsed integration or control period in seconds.
+ * @return The `Eigen::Matrix<T, 3, 3>` result computed from the accepted input values.
+ */
 template<typename T, typename Ts>
 Eigen::Matrix<T, 3, 3> Exp(const Eigen::Matrix<T, 3, 1> &ang_vel, const Ts &dt)
 {
@@ -59,6 +84,13 @@ Eigen::Matrix<T, 3, 3> Exp(const Eigen::Matrix<T, 3, 1> &ang_vel, const Ts &dt)
     }
 }
 
+/**
+ * @brief Map a rotation vector into a three-dimensional rotation matrix.
+ * @param[in] v1 V1 value in the representation given by `const T &v1`.
+ * @param[in] v2 V2 value in the representation given by `const T &v2`.
+ * @param[in] v3 V3 value in the representation given by `const T &v3`.
+ * @return The `Eigen::Matrix<T, 3, 3>` result computed from the accepted input values.
+ */
 template<typename T>
 Eigen::Matrix<T, 3, 3> Exp(const T &v1, const T &v2, const T &v3)
 {
@@ -80,6 +112,12 @@ Eigen::Matrix<T, 3, 3> Exp(const T &v1, const T &v2, const T &v3)
 }
 
 /* Logrithm of a Rotation Matrix */
+/**
+ * @brief /* Logrithm of a Rotation Matrix.
+ * @param[in] R R exposing `trace`.
+ * @return The result of `(std::abs(theta) < 0.001) ? (0.5 * K) : (0.5 * theta / std::sin(theta) *
+ *   K)`.
+ */
 template<typename T>
 Eigen::Matrix<T,3,1> Log(const Eigen::Matrix<T, 3, 3> &R)
 {
@@ -88,6 +126,11 @@ Eigen::Matrix<T,3,1> Log(const Eigen::Matrix<T, 3, 3> &R)
     return (std::abs(theta) < 0.001) ? (0.5 * K) : (0.5 * theta / std::sin(theta) * K);
 }
 
+/**
+ * @brief Convert a rotation matrix to the Euler-angle convention implemented by this estimator.
+ * @param[in] rot Callable invoked by this operation for rot.
+ * @return Current `ang` value.
+ */
 template<typename T>
 Eigen::Matrix<T, 3, 1> RotMtoEuler(const Eigen::Matrix<T, 3, 3> &rot)
 {

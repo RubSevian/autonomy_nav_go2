@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for visibility_graph_msg.
 cmake_minimum_required(VERSION 3.5)
 project(visibility_graph_msg)
 

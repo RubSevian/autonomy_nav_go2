@@ -1,3 +1,7 @@
+/**
+ * @file far_planner.cpp
+ * @brief Far planner component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -15,6 +19,9 @@
 #include <chrono>
 
 /***************************************************************************************/
+/**
+ * @brief ************************************************************************************.
+ */
 FARMaster::FARMaster()
 {
    /* initialize node */
@@ -27,6 +34,12 @@ FARMaster::FARMaster()
   RCLCPP_INFO(nh_->get_logger(), "FAR Planner Node Initiated");
 }
 
+/**
+ * @brief Serialize the ordered route geometry used by downstream validation and diagnostics.
+ * @param[in] path Path geometry or filesystem path handled by this operation, as identified by its
+ *   declared type.
+ * @return The formatted or selected text value defined by this operation.
+ */
 std::string FARMaster::RouteGeometry(const NodePtrStack& path) {
   if (path.size() < 2 || path.size() > 256) return "[]";
   std::ostringstream stream;
@@ -41,6 +54,14 @@ std::string FARMaster::RouteGeometry(const NodePtrStack& path) {
   return stream.str();
 }
 
+/**
+ * @brief Publish planner diagnostics and the current original-goal outcome.
+ * @param[in] state State snapshot consumed or populated by this operation; ownership is determined
+ *   by the parameter qualifiers.
+ * @param[in] code Code text used by this operation.
+ * @param[in] text Text text used by this operation.
+ * @param[in] force Whether force is selected for this operation.
+ */
 void FARMaster::PublishPlannerStatus(const std::string& state, const std::string& code,
                                      const std::string& text, bool force) {
   if (!planner_status_pub_) return;
@@ -182,6 +203,12 @@ void FARMaster::PublishPlannerStatus(const std::string& state, const std::string
   planner_status_pub_->publish(array);
 }
 
+/**
+ * @brief Record a planner lifecycle transition without changing goal identity.
+ * @param[in] transition Transition exposing `c_str`.
+ * @param[in] state State snapshot consumed or populated by this operation; ownership is determined
+ *   by the parameter qualifiers.
+ */
 void FARMaster::LogLifecycleTransition(const std::string& transition, const std::string& state) {
   lifecycle_transition_ = transition;
   lifecycle_state_ = state;
@@ -195,6 +222,9 @@ void FARMaster::LogLifecycleTransition(const std::string& transition, const std:
       odom_node_ptr_ ? "true" : "false", start_id.c_str(), goal_received_ ? "true" : "false");
 }
 
+/**
+ * @brief Initialize configured component state and its middleware or geometry dependencies.
+ */
 void FARMaster::Init() {
   /* initialize subscriber and publisher */
   reset_graph_sub_    = nh_->create_subscription<std_msgs::msg::Empty>("/reset_visibility_graph", 5, std::bind(&FARMaster::ResetGraphCallBack, this, std::placeholders::_1));
@@ -327,6 +357,9 @@ void FARMaster::Init() {
   RCLCPP_INFO(nh_->get_logger(), "FAR Planner Initiated Complete");
 }
 
+/**
+ * @brief Reset environment and graph.
+ */
 void FARMaster::ResetEnvironmentAndGraph() {
   PublishNavigationActive(false);
   has_pending_goal_ = false;
@@ -364,6 +397,9 @@ void FARMaster::ResetEnvironmentAndGraph() {
   PublishPlannerStatus("GRAPH_RESET", "GRAPH_RESET", "FAR graph and terrain state reset");
 }
 
+/**
+ * @brief Handle incoming main loop data and update the component state used by its processing loop.
+ */
 void FARMaster::MainLoopCallBack() {
   if (time_reset_requested_) {
     PublishNavigationActive(false);
@@ -464,6 +500,9 @@ void FARMaster::MainLoopCallBack() {
   this->TryConsumePendingGoal();
 }
 
+/**
+ * @brief Admit a queued goal only after the required graph and start-node prerequisites hold.
+ */
 void FARMaster::TryConsumePendingGoal() {
   if (!has_pending_goal_) return;
   if (defer_pending_goal_until_next_main_loop_) {
@@ -489,6 +528,9 @@ void FARMaster::TryConsumePendingGoal() {
   RCLCPP_INFO(nh_->get_logger(), "FAR Planner accepted the goal queued before graph/start initialization");
 }
 
+/**
+ * @brief Handle incoming planning data and update the component state used by its processing loop.
+ */
 void FARMaster::PlanningCallBack() {
   // A callback heartbeat must also exist before the first graph/goal. No extra
   // timer may keep a stalled planning callback looking healthy.
@@ -668,6 +710,12 @@ void FARMaster::PlanningCallBack() {
   planning_time_pub_->publish(plan_timer_);
 }
 
+/**
+ * @brief Handle incoming local boundary data and update the component state used by its processing
+ *   loop.
+ * @param[in] local_boundary Local boundary geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void FARMaster::LocalBoundaryHandler(const std::vector<PointPair>& local_boundary) {
   if (!master_params_.is_pub_boundary || local_boundary.empty()) return;
 
@@ -693,6 +741,12 @@ void FARMaster::LocalBoundaryHandler(const std::vector<PointPair>& local_boundar
 }
 
 
+/**
+ * @brief Project nav waypoint.
+ * @param[in] nav_node_ptr Nav node ptr exposing `position`.
+ * @param[in] last_point_ptr Last point ptr exposing `position`.
+ * @return The `Point3D` result computed from the accepted input values.
+ */
 Point3D FARMaster::ProjectNavWaypoint(const NavNodePtr& nav_node_ptr, const NavNodePtr& last_point_ptr) {
   if (nav_node_ptr == NULL) {
     RCLCPP_ERROR(nh_->get_logger(), "[FAR][ROUTE] refusing waypoint projection: candidate vertex is null");
@@ -734,6 +788,14 @@ Point3D FARMaster::ProjectNavWaypoint(const NavNodePtr& nav_node_ptr, const NavN
   return waypoint;
 }
 
+/**
+ * @brief Extend a navigation viewpoint until the obstacle-cloud clearance bound is reached.
+ * @param[in] nav_node_ptr Nav node ptr exposing `free_direct`, `position`, `surf_dirs`.
+ * @param[in] obsCloudIn Obs cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in,out] free_dist Free dist value in the representation given by `float& free_dist`.
+ * @return The `Point3D` result computed from the accepted input values.
+ */
 Point3D FARMaster::ExtendViewpointOnObsCloud(const NavNodePtr& nav_node_ptr, const PointCloudPtr& obsCloudIn, float& free_dist) {
   if (nav_node_ptr->free_direct != NodeFreeDirect::CONVEX || obsCloudIn->empty()) return nav_node_ptr->position;
   FARUtil::CropPCLCloud(obsCloudIn, viewpoint_around_ptr_, nav_node_ptr->position, free_dist + FARUtil::kNearDist);
@@ -774,6 +836,12 @@ Point3D FARMaster::ExtendViewpointOnObsCloud(const NavNodePtr& nav_node_ptr, con
 }
 
 
+/**
+ * @brief Load ros params.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ */
 void FARMaster::LoadROSParams() {
   const int opencv_threads = nh_->declare_parameter<int>("opencv_threads", 1);
   if (opencv_threads < 1 || opencv_threads > 16)
@@ -985,6 +1053,11 @@ void FARMaster::LoadROSParams() {
   cdetect_params_.voxel_dim    = master_params_.voxel_dim;
 }
 
+/**
+ * @brief Handle incoming odom data and update the component state used by its processing loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void FARMaster::OdomCallBack(const nav_msgs::msg::Odometry::SharedPtr msg) {
   if (time_reset_requested_) return;
   const auto& p = msg->pose.pose.position;
@@ -1044,6 +1117,12 @@ void FARMaster::OdomCallBack(const nav_msgs::msg::Odometry::SharedPtr msg) {
 }
 
 
+/**
+ * @brief Convert the incoming point-cloud message into the planner cloud representation.
+ * @param[in] pc Pc exposing `header`.
+ * @param[in] cloudOut Cloud out geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, const PointCloudPtr cloudOut) 
 {
   pcl::PointCloud<PCLPoint> temp_cloud;
@@ -1077,18 +1156,32 @@ void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, 
 }
 
 
+/**
+ * @brief Handle incoming scan data and update the component state used by its processing loop.
+ * @param[in] scan_pc Scan pc geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void FARMaster::ScanCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr scan_pc) {
   if (master_params_.is_static_env || !is_odom_init_) return;
   this->ProcessCloud(scan_pc, FARUtil::cur_scan_cloud_);
   scan_handler_.UpdateRobotPosition(robot_pos_);
 }
 
+/**
+ * @brief Handle incoming terrain local data and update the component state used by its processing
+ *   loop.
+ * @param[in] pc Pc geometry in the coordinate system of the other supplied geometry values.
+ */
 void FARMaster::TerrainLocalCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr pc) {
   if (master_params_.is_static_env) return;
   this->ProcessCloud(pc, local_terrain_ptr_);
   FARUtil::ExtractFreeAndObsCloud(local_terrain_ptr_, FARUtil::local_terrain_free_, FARUtil::local_terrain_obs_);
 }
 
+/**
+ * @brief Handle incoming terrain data and update the component state used by its processing loop.
+ * @param[in] pc Pc exposing `header`.
+ */
 void FARMaster::TerrainCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr pc) {
   if (!is_odom_init_ || time_reset_requested_) return;
   vehicle_height_updated_ = false;
@@ -1180,6 +1273,17 @@ void FARMaster::TerrainCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr p
   }
 }
 
+/**
+ * @brief Extract dynamic obs from scan.
+ * @param[in] scanCloudIn Scan cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in] obsCloudIn Obs cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in] freeCloudIn Free cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in] dyObsCloudOut Dy obs cloud out geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void FARMaster::ExtractDynamicObsFromScan(const PointCloudPtr scanCloudIn, 
                                           const PointCloudPtr obsCloudIn,
                                           const PointCloudPtr freeCloudIn,
@@ -1190,6 +1294,10 @@ void FARMaster::ExtractDynamicObsFromScan(const PointCloudPtr scanCloudIn,
   scan_handler_.ExtractDyObsCloud(obsCloudIn, dyObsCloudOut);
 }
 
+/**
+ * @brief Replace the configured goal.
+ * @param[in] route_goal Route goal exposing `header`, `point`.
+ */
 void FARMaster::SetGoal(const geometry_msgs::msg::PointStamped& route_goal) {
   if (!is_graph_init_ || nav_graph_.empty() || odom_node_ptr_ == NULL) {
     pending_goal_ = route_goal;
@@ -1246,6 +1354,10 @@ void FARMaster::SetGoal(const geometry_msgs::msg::PointStamped& route_goal) {
   planner_viz_.VizPoint3D(goal_p, "original_goal", VizColor::RED, 1.5);
 }
 
+/**
+ * @brief Publish the planner motion-permission hint for the current route.
+ * @param[in] active Whether the supplied operation or ownership evidence is currently active.
+ */
 void FARMaster::PublishNavigationActive(bool active) {
   // A pause invalidates the old handoff, not the task. Recovery must emit a
   // fresh route commit/status even if graph nodes and waypoint are unchanged.
@@ -1268,6 +1380,10 @@ void FARMaster::PublishNavigationActive(bool active) {
   }
 }
 
+/**
+ * @brief Handle incoming navigation cancel data and update the component state used by its
+ *   processing loop.
+ */
 void FARMaster::NavigationCancelCallBack(const std_msgs::msg::Empty::SharedPtr) {
   // This is deliberately narrower than the full environment reset: Point-LIO,
   // terrain, and the existing visibility graph must survive a user cancel.
@@ -1313,6 +1429,10 @@ void FARMaster::NavigationCancelCallBack(const std_msgs::msg::Empty::SharedPtr) 
   RCLCPP_INFO(nh_->get_logger(), "[FAR][CANCEL] navigation goal cleared without graph reset");
 }
 
+/**
+ * @brief Handle incoming waypoint data and update the component state used by its processing loop.
+ * @param[in] route_goal Route goal exposing `point`, `header`.
+ */
 void FARMaster::WaypointCallBack(const geometry_msgs::msg::PointStamped::SharedPtr route_goal) {
   if (time_reset_requested_) return;
   if (!std::isfinite(route_goal->point.x) || !std::isfinite(route_goal->point.y) ||

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_local_route_smoke.py
+# @brief Installed localPlanner + follower + bridge; fake sensors/FSM, no robot owner.
 """Installed localPlanner + follower + bridge; fake sensors/FSM, no robot owner."""
 import json
 import os
@@ -59,6 +61,12 @@ try:
         log=open(root/'runtime'/('nav_smoke_'+executable+'.log'),'w');logs.append(log)
         processes.append(subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,start_new_session=True))
     x=0.
+    ## @brief Publish synthetic local-route inputs, optionally withholding clouds or adding a
+    #   blocking obstacle wall.
+    # @param seconds Operand used in `time.monotonic() + seconds`.
+    # @param cloud Whether to publish synthetic LiDAR clouds while testing local-route readiness.
+    # @param blocked Whether the fixture places the explicit obstacle/stop condition in the local
+    #   route.
     def pump(seconds,cloud=True,blocked=False):
         until=time.monotonic()+seconds
         while time.monotonic()<until:
@@ -80,6 +88,9 @@ try:
             terrain.data=b''.join(struct.pack('<ffff',*point) for point in points);pubs['terrain'].publish(terrain)
             rclpy.spin_once(node,timeout_sec=.02)
             del commands[:-500];del statuses[:-100]
+    ## @brief Call a mission navigation Trigger service while continuing synthetic input
+    #   publication.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
     def service(name):
         client=node.create_client(Trigger,'/go2/mission/'+name+'_navigation')
         assert client.wait_for_service(timeout_sec=5.)
@@ -87,6 +98,7 @@ try:
         while not future.done() and time.monotonic()<until:pump(.05)
         assert future.done() and future.result().success
         node.destroy_client(client)
+    ## @brief Publish a new stamped map-frame navigation test goal.
     def goal():
         msg=PointStamped();msg.header.frame_id='map';msg.header.stamp=node.get_clock().now().to_msg();msg.point.x=1.
         pubs['goal'].publish(msg)

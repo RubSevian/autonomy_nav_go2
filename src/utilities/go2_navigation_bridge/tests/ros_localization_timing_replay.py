@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_localization_timing_replay.py
+# @brief Replay a local JSON/CDR raw-sensor capture through native LIO on localhost.
 """Replay a local JSON/CDR raw-sensor capture through native LIO on localhost.
 
 No SDK/robot controllers. Capture records: [relative_receive_s, cloud|imu,
@@ -22,6 +24,11 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 
 
+## @brief Replay bounded recorded IMU/cloud timing on isolated loopback DDS and report localization
+#   freshness.
+# @throws RuntimeError Raised with `'Replay requires isolated domain228 and loopback DDS'`.
+# @throws ValueError Raised with `'Capture must contain 1..20000 records'`.
+# @throws ValueError Raised with `'Invalid capture timing/stream'`.
 def main():
     if (os.environ.get('ROS_DOMAIN_ID') != '228' or os.environ.get('ROS_LOCALHOST_ONLY') != '1'
             or 'name="lo"' not in os.environ.get('CYCLONEDDS_URI', '')):
@@ -48,6 +55,10 @@ def main():
     types = dict(cloud=PointCloud2, imu=Imu)
     stats, diagnostics, healthy = {}, {}, {}
 
+    ## @brief Record per-topic source ages and count future-dated samples against the node's ROS
+    #   clock.
+    # @param topic ROS topic name identifying the recorded/queried stream.
+    # @param msg Object exposing `header` used by this operation.
     def receive(topic, msg):
         age = (node.get_clock().now().nanoseconds - msg.header.stamp.sec * 10**9 - msg.header.stamp.nanosec) / 1e9
         r = stats.setdefault(topic, dict(count=0, min_age_s=age, max_age_s=age, future_count=0))
@@ -56,6 +67,10 @@ def main():
         r['max_age_s'] = max(r['max_age_s'], age)
         r['future_count'] += int(age < 0)
 
+    ## @brief Retain diagnostics and snapshot NAV readiness only when all required health ages
+    #   remain bounded.
+    # @param kind Operand used in `diagnostics[kind]`, `kind == 'nav'`.
+    # @param msg Object exposing `data` used by this operation.
     def status(kind, msg):
         value = json.loads(msg.data)
         diagnostics[kind] = value

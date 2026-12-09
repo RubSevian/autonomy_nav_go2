@@ -1,7 +1,19 @@
+/**
+ * @file imu_initialization_test.cpp
+ * @brief Imu initialization test assertion fixtures and regression contracts.
+ */
 #include "IMU_Processing.hpp"
 #include <cassert>
 
 namespace {
+/**
+ * @brief Create a stamped IMU sample with gravity and the requested X acceleration for
+ *   initialization tests.
+ * @param[in] index Index selecting the element addressed by this operation; bounds are checked
+ *   where implemented.
+ * @param[in] x X value in the representation given by `double x`.
+ * @return Current `imu` value.
+ */
 sensor_msgs::msg::Imu::ConstSharedPtr sample(int index, double x) {
   auto imu = std::make_shared<sensor_msgs::msg::Imu>();
   imu->header.stamp.sec = 10;
@@ -10,9 +22,18 @@ sensor_msgs::msg::Imu::ConstSharedPtr sample(int index, double x) {
   imu->linear_acceleration.z = 9.81;
   return imu;
 }
+/**
+ * @brief Assert that two floating-point values differ by less than the fixture tolerance.
+ * @param[in] actual Actual value in the representation given by `double actual`.
+ * @param[in] expected Expected value in the representation given by `double expected`.
+ */
 void near(double actual, double expected) { assert(std::abs(actual - expected) < 1e-10); }
 }
 
+/**
+ * @brief Run the assertions and fixtures for imu initialization contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   // Exercise the real processing class without a ROS node or DDS context.
   ImuProcess process(100);

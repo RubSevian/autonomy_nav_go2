@@ -1,3 +1,5 @@
+## @file test_motion_analysis.py
+# @brief Exercise offline regressions for motion analysis.
 import csv
 import json
 import math
@@ -12,7 +14,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from nav_motion_analyze import analyze, manipulation_windows, interval_metrics, vehicle_velocity, attempt_windows
 
 
+## @brief Group the motion analysis regression cases and their isolated fixtures.
 class MotionAnalysisTests(unittest.TestCase):
+    ## @brief Verify reference point rotation and cross covariance.
     def test_reference_point_rotation_and_cross_covariance(self):
         # Sensor 0.3m in front of vehicle, pure rotation about stationary vehicle.
         v=np.array([0., .3, 0., 0., 0., 1.]); p=np.eye(6)*.01
@@ -23,6 +27,7 @@ class MotionAnalysisTests(unittest.TestCase):
         p[0,0]=-1.
         with self.assertRaises(ValueError):vehicle_velocity(v,p,[-.3,0,0])
 
+    ## @brief Verify persistent boundaries survive skipped status and return revision.
     def test_persistent_boundaries_survive_skipped_status_and_return_revision(self):
         rows=[dict(session_id='s',goal_revision=1,state='GRASP_PRESUMED_SUCCESS',observed_ns=10,
                    base_motion_window=dict(scan_started_ns=2,home_completed_ns=9)),
@@ -31,6 +36,7 @@ class MotionAnalysisTests(unittest.TestCase):
         windows=manipulation_windows(rows)
         self.assertEqual(len(windows),1);self.assertEqual(windows[0]['end_ns'],9)
 
+    ## @brief Verify attempt history keeps first home and unfinished second attempt.
     def test_attempt_history_keeps_first_home_and_unfinished_second_attempt(self):
         first=dict(iteration=1,scan_started_ns=2,home_completed_ns=5,result='TARGET_NOT_GRASPED')
         record=dict(session_id='s',full_attempt=2,attempt_scan_started_ns=6,attempt_history=[first])
@@ -41,11 +47,18 @@ class MotionAnalysisTests(unittest.TestCase):
         windows=sorted(attempt_windows([record,record|dict(attempt_history=[first,second])]),key=lambda w:w['iteration'])
         self.assertEqual(windows[1]['end_ns'],9);self.assertEqual(windows[0]['outcome'],'TARGET_NOT_GRASPED')
 
+    ## @brief Verify incomplete home does not become finished.
     def test_incomplete_home_does_not_become_finished(self):
         windows=manipulation_windows([dict(session_id='s',state='BLOCKED',observed_ns=9,
             base_motion_window=dict(scan_started_ns=2,home_completed_ns=None))])
         self.assertIsNone(windows[0]['end_ns'])
 
+    ## @brief Write synthetic odometry/velocity and mission-window evidence with optional reset or
+    #   ownership changes.
+    # @param folder Operand used in `folder / 'navigation_profile.yaml'`, `folder / filename`.
+    # @param velocity Motor/joint angular-velocity array in radians per second.
+    # @param reset Whether the fixture changes the recorded localization epoch.
+    # @param owner_change Whether the fixture replaces the recorded owner/session identity.
     def fixture(self, folder, velocity=True, reset=False, owner_change=False):
         (folder/'navigation_profile.yaml').write_text(yaml.safe_dump(dict(robot=dict(sensor_offset_x_m=.3,sensor_offset_y_m=0.))))
         rows=[];vel=[]
@@ -73,6 +86,7 @@ class MotionAnalysisTests(unittest.TestCase):
         if owner_change:events.append(dict(mono_ns=3_000_000_000,topic='source_owners',data={'/state_estimation':['b']}))
         (folder/'status.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in events))
 
+    ## @brief Verify known displacement and command tracking are separate from accuracy.
     def test_known_displacement_and_command_tracking_are_separate_from_accuracy(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);self.fixture(folder);result=analyze(folder)
@@ -83,12 +97,14 @@ class MotionAnalysisTests(unittest.TestCase):
             self.assertAlmostEqual(result['navigation_comparison']['before_grasp']['command_tracking_rmse_xy_mps'],.05)
             self.assertEqual(result['velocity_status'],'EKF_RECORDED')
 
+    ## @brief Verify missing velocity is unknown never zero.
     def test_missing_velocity_is_unknown_never_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);self.fixture(folder,velocity=False);result=analyze(folder)
             self.assertEqual(result['velocity_status'],'NOT_RECORDED')
             self.assertIsNone(result['navigation_comparison']['before_grasp']['estimated_speed_xy_mps']['mean'])
 
+    ## @brief Verify reset or new publisher invalidates relative interval.
     def test_reset_or_new_publisher_invalidates_relative_interval(self):
         for options in [dict(reset=True),dict(owner_change=True)]:
             with self.subTest(options=options),tempfile.TemporaryDirectory() as tmp:

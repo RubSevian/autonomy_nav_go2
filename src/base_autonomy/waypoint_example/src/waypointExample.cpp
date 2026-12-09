@@ -1,3 +1,7 @@
+/**
+ * @file waypointExample.cpp
+ * @brief Waypoint example component implementation and executable support.
+ */
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -50,6 +54,9 @@ double curTime = 0, waypointTime = 0;
 rclcpp::Node::SharedPtr nh;
 
 // reading waypoints from file function
+/**
+ * @brief reading waypoints from file function.
+ */
 void readWaypointFile()
 {
   FILE* waypoint_file = fopen(waypoint_file_dir.c_str(), "r");
@@ -100,6 +107,9 @@ void readWaypointFile()
 }
 
 // reading boundary from file function
+/**
+ * @brief reading boundary from file function.
+ */
 void readBoundaryFile()
 {
   FILE* boundary_file = fopen(boundary_file_dir.c_str(), "r");
@@ -150,6 +160,10 @@ void readBoundaryFile()
 }
 
 // vehicle pose callback function
+/**
+ * @brief vehicle pose callback function.
+ * @param[in] pose Pose exposing `header`, `pose`, `position`.
+ */
 void poseHandler(const nav_msgs::msg::Odometry::SharedPtr pose)
 {
   curTime = rclcpp::Time(pose->header.stamp).seconds(); 
@@ -158,6 +172,13 @@ void poseHandler(const nav_msgs::msg::Odometry::SharedPtr pose)
   vehicleZ = pose->pose.pose.position.z;
 }
 
+/**
+ * @brief Run the waypoint example executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

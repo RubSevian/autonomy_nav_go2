@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_status.py
+# @brief Readable NAV diagnostics and optional bounded CSV; observational only.
 """Readable NAV diagnostics and optional bounded CSV; observational only."""
 import argparse
 import csv
@@ -10,6 +12,8 @@ import rclpy
 from std_msgs.msg import String
 
 
+## @brief Print fresh passive navigation status and optionally create a new CSV recording.
+# @throws RuntimeError Raised with `'No NAV status observed; check environment and bridge launch'`.
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--seconds', type=float, default=30.)
@@ -21,6 +25,9 @@ def main():
     rclpy.init(args=ros_args)
     node = rclpy.create_node('nav_status')
     seen = []  # one-element bounded mailbox
+    ## @brief Replace the bounded latest-status mailbox only after successful JSON-object decoding.
+    # @param msg Original serialized navigation status message decoded into the bounded
+    #   latest-status mailbox.
     def receive(msg):
         try:
             data = json.loads(msg.data)

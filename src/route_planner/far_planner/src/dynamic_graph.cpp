@@ -1,3 +1,7 @@
+/**
+ * @file dynamic_graph.cpp
+ * @brief Dynamic graph component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -10,6 +14,11 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] params Params value in the representation given by `const DynamicGraphParams& params`.
+ */
 void DynamicGraph::Init(const rclcpp::Node::SharedPtr nh, const DynamicGraphParams& params) {
     nh_ = nh;
     dg_params_ = params;
@@ -25,6 +34,11 @@ void DynamicGraph::Init(const rclcpp::Node::SharedPtr nh, const DynamicGraphPara
     terrain_planner_.Init(nh, tp_params_);
 }
 
+/**
+ * @brief Update robot position.
+ * @param[in] robot_pos Robot pos geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void DynamicGraph::UpdateRobotPosition(const Point3D& robot_pos) {
     robot_pos_ = robot_pos;
     terrain_planner_.SetLocalTerrainObsCloud(FARUtil::local_terrain_obs_);
@@ -39,6 +53,10 @@ void DynamicGraph::UpdateRobotPosition(const Point3D& robot_pos) {
     terrain_planner_.VisualPaths();
 }
 
+/**
+ * @brief Check whether inter navpoint necessary holds for the supplied state.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsInterNavpointNecessary() {
     if (cur_internav_ptr_ == NULL ) { // create nearest nav point
         last_connect_pos_ = FARUtil::free_odom_p;
@@ -61,6 +79,11 @@ bool DynamicGraph::IsInterNavpointNecessary() {
     return false;
 }
 
+/**
+ * @brief Extract graph nodes.
+ * @param[in] new_ctnodes Graph node used as new ctnodes in the connectivity or route calculation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::ExtractGraphNodes(const CTNodeStack& new_ctnodes) {
     if (new_ctnodes.empty()) return false;
     NavNodePtr new_node_ptr = NULL;
@@ -86,6 +109,12 @@ bool DynamicGraph::ExtractGraphNodes(const CTNodeStack& new_ctnodes) {
     else return true;
 }
 
+/**
+ * @brief Update nav graph.
+ * @param[in] new_nodes Graph node used as new nodes in the connectivity or route calculation.
+ * @param[in] is_freeze_vgraph Whether is freeze vgraph is selected for this operation.
+ * @param[in,out] clear_node Graph node used as clear node in the connectivity or route calculation.
+ */
 void DynamicGraph::UpdateNavGraph(const NodePtrStack& new_nodes,
                                   const bool& is_freeze_vgraph,
                                   NodePtrStack& clear_node) 
@@ -223,6 +252,15 @@ void DynamicGraph::UpdateNavGraph(const NodePtrStack& new_nodes,
     }
 }
 
+/**
+ * @brief Check whether valid connect holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `position`, `is_odom`, `is_navpoint`, `is_contour_match`,
+ *   `edge_votes`.
+ * @param[in] node_ptr2 Node ptr2 exposing `position`, `is_odom`, `is_navpoint`, `is_contour_match`,
+ *   `id`.
+ * @param[in] is_check_contour Whether is check contour is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsValidConnect(const NavNodePtr& node_ptr1, 
                                   const NavNodePtr& node_ptr2,
                                   const bool& is_check_contour) 
@@ -293,6 +331,14 @@ bool DynamicGraph::IsValidConnect(const NavNodePtr& node_ptr1,
     return is_connect;
 }
 
+/**
+ * @brief Check whether on terrain connect holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `is_active`, `position`, `contour_votes`, `is_frontier`,
+ *   `terrain_votes`.
+ * @param[in] node_ptr2 Node ptr2 exposing `is_active`, `position`, `id`, `is_frontier`.
+ * @param[in] is_contour Whether is contour is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsOnTerrainConnect(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2, const bool& is_contour) {
         if (!node_ptr1->is_active || !node_ptr2->is_active) return true;
         Point3D mid_p = (node_ptr1->position + node_ptr2->position) / 2.0f;
@@ -325,6 +371,11 @@ bool DynamicGraph::IsOnTerrainConnect(const NavNodePtr& node_ptr1, const NavNode
         return true;
     }
 
+/**
+ * @brief Check whether node fully covered holds for the supplied state.
+ * @param[in] node_ptr Node ptr exposing `is_covered`, `position`, `free_direct`, `id`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsNodeFullyCovered(const NavNodePtr& node_ptr) {
     if (FARUtil::IsFreeNavNode(node_ptr) || node_ptr->is_covered) return true;
     NodePtrStack check_odom_list = internav_near_nodes_;
@@ -346,6 +397,12 @@ bool DynamicGraph::IsNodeFullyCovered(const NavNodePtr& node_ptr) {
     return false;
 }
 
+/**
+ * @brief Check whether frontier node holds for the supplied state.
+ * @param[in] node_ptr Node ptr exposing `is_contour_match`, `is_block_frontier`, `is_covered`,
+ *   `free_direct`, `ctnode`.
+ * @return Current `is_frontier` value.
+ */
 bool DynamicGraph::IsFrontierNode(const NavNodePtr& node_ptr) {
     if (node_ptr->is_contour_match) {
         if (node_ptr->is_block_frontier || node_ptr->is_covered || node_ptr->free_direct != NodeFreeDirect::CONVEX ||
@@ -370,6 +427,12 @@ bool DynamicGraph::IsFrontierNode(const NavNodePtr& node_ptr) {
     return is_frontier;
 }
 
+/**
+ * @brief Check whether similar connect in diection holds for the supplied state.
+ * @param[in] node_ptr_from Node ptr from exposing `is_odom`, `contour_connects`.
+ * @param[in] node_ptr_to Node ptr to exposing `is_odom`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsSimilarConnectInDiection(const NavNodePtr& node_ptr_from,
                                               const NavNodePtr& node_ptr_to)
 {
@@ -388,6 +451,14 @@ bool DynamicGraph::IsSimilarConnectInDiection(const NavNodePtr& node_ptr_from,
     return false;
 }
 
+/**
+ * @brief Check whether in direct constraint holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `is_odom`, `is_frontier`, `free_direct`, `position`,
+ *   `surf_dirs`.
+ * @param[in] node_ptr2 Node ptr2 exposing `is_frontier`, `is_odom`, `position`, `free_direct`,
+ *   `surf_dirs`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsInDirectConstraint(const NavNodePtr& node_ptr1,
                                         const NavNodePtr& node_ptr2) 
 {
@@ -410,6 +481,14 @@ bool DynamicGraph::IsInDirectConstraint(const NavNodePtr& node_ptr1,
     return true;
 }
 
+/**
+ * @brief Check whether in contour dir constraint holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `is_finalized`, `free_direct`, `position`, `surf_dirs`,
+ *   `contour_connects`.
+ * @param[in] node_ptr2 Node ptr2 exposing `position`, `is_finalized`, `free_direct`, `surf_dirs`,
+ *   `contour_connects`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsInContourDirConstraint(const NavNodePtr& node_ptr1,
                                             const NavNodePtr& node_ptr2) 
 {
@@ -437,6 +516,13 @@ bool DynamicGraph::IsInContourDirConstraint(const NavNodePtr& node_ptr1,
     return true;
 }
 
+/**
+ * @brief Check whether a shorter connect in dir holds for the supplied state.
+ * @param[in] node_ptr_from Node ptr from exposing `is_navpoint`, `is_covered`, `connect_nodes`,
+ *   `position`, `contour_connects`.
+ * @param[in] node_ptr_to Node ptr to exposing `is_navpoint`, `is_covered`, `position`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsAShorterConnectInDir(const NavNodePtr& node_ptr_from, const NavNodePtr& node_ptr_to) {
     bool is_nav_connect = false;
     bool is_cover_connect = false;
@@ -461,6 +547,13 @@ bool DynamicGraph::IsAShorterConnectInDir(const NavNodePtr& node_ptr_from, const
     return false;
 }
 
+/**
+ * @brief Update node position.
+ * @param[in] node_ptr Node ptr exposing `is_finalized`, `pos_filter_vec`, `position`.
+ * @param[in] new_pos New pos geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::UpdateNodePosition(const NavNodePtr& node_ptr,
                                       const Point3D& new_pos) 
 {
@@ -484,12 +577,26 @@ bool DynamicGraph::UpdateNodePosition(const NavNodePtr& node_ptr,
     return false;
 }
 
+/**
+ * @brief Initialize node position.
+ * @param[in] node_ptr Node ptr exposing `pos_filter_vec`, `position`.
+ * @param[in] new_pos New pos geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void DynamicGraph::InitNodePosition(const NavNodePtr& node_ptr, const Point3D& new_pos) {
     node_ptr->pos_filter_vec.clear();
     node_ptr->position = new_pos;
     node_ptr->pos_filter_vec.push_back(new_pos);
 }
 
+/**
+ * @brief Update node surf dirs.
+ * @param[in] node_ptr Node ptr exposing `surf_dirs`, `free_direct`, `is_finalized`,
+ *   `surf_dirs_vec`.
+ * @param[in] cur_dirs Cur dirs geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::UpdateNodeSurfDirs(const NavNodePtr& node_ptr, PointPair cur_dirs)
 {
     if (FARUtil::IsFreeNavNode(node_ptr)) {
@@ -519,6 +626,10 @@ bool DynamicGraph::UpdateNodeSurfDirs(const NavNodePtr& node_ptr, PointPair cur_
     return false;       
 }
 
+/**
+ * @brief Re-evaluate convexity.
+ * @param[in] node_ptr Node ptr exposing `is_contour_match`, `ctnode`, `surf_dirs`, `free_direct`.
+ */
 void DynamicGraph::ReEvaluateConvexity(const NavNodePtr& node_ptr) {
     if (!node_ptr->is_contour_match || node_ptr->ctnode->poly_ptr->is_pillar) return;
     bool is_wall = false;
@@ -534,6 +645,10 @@ void DynamicGraph::ReEvaluateConvexity(const NavNodePtr& node_ptr) {
     }
 }
 
+/**
+ * @brief Retain the selected contour connections for the supplied navigation node.
+ * @param[in] node_ptr Node ptr exposing `contour_votes`, `potential_contours`, `poly_connects`.
+ */
 void DynamicGraph::TopTwoContourConnector(const NavNodePtr& node_ptr) {
     std::vector<int> votesc;
     for (const auto& vote : node_ptr->contour_votes) {
@@ -556,6 +671,11 @@ void DynamicGraph::TopTwoContourConnector(const NavNodePtr& node_ptr) {
     }
 }
 
+/**
+ * @brief Record contour vote.
+ * @param[in] node_ptr1 Node ptr1 exposing `contour_votes`, `id`, `potential_contours`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `contour_votes`, `potential_contours`.
+ */
 void DynamicGraph::RecordContourVote(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     if (node_ptr1 == node_ptr2) return;
     const auto it1 = node_ptr1->contour_votes.find(node_ptr2->id);
@@ -586,6 +706,13 @@ void DynamicGraph::RecordContourVote(const NavNodePtr& node_ptr1, const NavNodeP
     }
 }
 
+/**
+ * @brief Record polygon vote.
+ * @param[in] node_ptr1 Node ptr1 exposing `edge_votes`, `id`, `potential_edges`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `edge_votes`, `potential_edges`.
+ * @param[in] queue_size Queue size value in the representation given by `const int& queue_size`.
+ * @param[in] is_reset Whether is reset is selected for this operation.
+ */
 void DynamicGraph::RecordPolygonVote(const NavNodePtr& node_ptr1, 
                                      const NavNodePtr& node_ptr2,
                                      const int& queue_size, 
@@ -621,6 +748,12 @@ void DynamicGraph::RecordPolygonVote(const NavNodePtr& node_ptr1,
     }
 }
 
+/**
+ * @brief Update polygon-edge connectivity evidence for the supplied node pair.
+ * @param[in] node_ptr1 Node ptr1 exposing `edge_votes`, `id`, `potential_edges`, `poly_connects`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `edge_votes`, `potential_edges`, `poly_connects`.
+ * @param[in] queue_size Queue size value in the representation given by `const int& queue_size`.
+ */
 void DynamicGraph::FillPolygonEdgeConnect(const NavNodePtr& node_ptr1,
                                         const NavNodePtr& node_ptr2,
                                         const int& queue_size)
@@ -649,6 +782,12 @@ void DynamicGraph::FillPolygonEdgeConnect(const NavNodePtr& node_ptr1,
     }
 }
 
+/**
+ * @brief Update contour-connectivity evidence for the supplied node pair.
+ * @param[in] node_ptr1 Node ptr1 exposing `contour_votes`, `id`, `potential_contours`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `contour_votes`, `potential_contours`.
+ * @param[in] queue_size Queue size value in the representation given by `const int& queue_size`.
+ */
 void DynamicGraph::FillContourConnect(const NavNodePtr& node_ptr1,
                                     const NavNodePtr& node_ptr2,
                                     const int& queue_size)
@@ -673,6 +812,11 @@ void DynamicGraph::FillContourConnect(const NavNodePtr& node_ptr1,
     }
 }
 
+/**
+ * @brief Connect the supplied trajectory nodes in the maintained navigation graph.
+ * @param[in] node_ptr1 Node ptr1 exposing `trajectory_votes`, `id`, `trajectory_connects`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `trajectory_votes`, `trajectory_connects`.
+ */
 void DynamicGraph::FillTrajConnect(const NavNodePtr& node_ptr1,
                                  const NavNodePtr& node_ptr2)
 {
@@ -692,6 +836,13 @@ void DynamicGraph::FillTrajConnect(const NavNodePtr& node_ptr1,
     }
 }
 
+/**
+ * @brief Delete polygon vote.
+ * @param[in] node_ptr1 Node ptr1 exposing `edge_votes`, `id`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `edge_votes`.
+ * @param[in] queue_size Queue size value in the representation given by `const int& queue_size`.
+ * @param[in] is_reset Whether is reset is selected for this operation.
+ */
 void DynamicGraph::DeletePolygonVote(const NavNodePtr& node_ptr1, 
                                      const NavNodePtr& node_ptr2,
                                      const int& queue_size,
@@ -708,6 +859,11 @@ void DynamicGraph::DeletePolygonVote(const NavNodePtr& node_ptr1,
 }
 
 /* Delete Contour edge for given two navigation nodes */
+/**
+ * @brief /* Delete Contour edge for given two navigation nodes.
+ * @param[in] node_ptr1 Node ptr1 exposing `contour_votes`, `id`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `contour_votes`.
+ */
 void DynamicGraph::DeleteContourVote(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     const auto it1 = node_ptr1->contour_votes.find(node_ptr2->id);
     const auto it2 = node_ptr2->contour_votes.find(node_ptr1->id);
@@ -718,6 +874,11 @@ void DynamicGraph::DeleteContourVote(const NavNodePtr& node_ptr1, const NavNodeP
     }
 }
 
+/**
+ * @brief Check whether activate nav node holds for the supplied state.
+ * @param[in] node_ptr Node ptr exposing `is_active`, `position`, `connect_nodes`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::IsActivateNavNode(const NavNodePtr& node_ptr) {
     if (node_ptr->is_active) return true;
     if (FARUtil::IsPointNearNewPoints(node_ptr->position, true)) {
@@ -749,6 +910,9 @@ bool DynamicGraph::IsActivateNavNode(const NavNodePtr& node_ptr) {
     return false;
 }
 
+/**
+ * @brief Update global near nodes.
+ */
 void DynamicGraph::UpdateGlobalNearNodes() {
     /* update nearby navigation nodes stack --> near_nav_nodes_ */
     near_nav_nodes_.clear(), wide_near_nodes_.clear(), extend_match_nodes_.clear();
@@ -809,6 +973,12 @@ void DynamicGraph::UpdateGlobalNearNodes() {
     }
 }
 
+/**
+ * @brief Re-evaluate corner.
+ * @param[in] node_ptr Node ptr exposing `is_boundary`, `is_navpoint`, `position`,
+ *   `is_contour_match`, `is_finalized`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::ReEvaluateCorner(const NavNodePtr node_ptr) {
     if (node_ptr->is_boundary) return true;
     if (node_ptr->is_navpoint) {
@@ -844,6 +1014,12 @@ bool DynamicGraph::ReEvaluateCorner(const NavNodePtr node_ptr) {
     return true;
 }
 
+/**
+ * @brief Re-evaluate connect using terrian.
+ * @param[in] node_ptr1 Graph node used as node ptr1 in the connectivity or route calculation.
+ * @param[in] node_ptr2 Graph node used as node ptr2 in the connectivity or route calculation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool DynamicGraph::ReEvaluateConnectUsingTerrian(const NavNodePtr& node_ptr1, const NavNodePtr node_ptr2) {
     PointStack terrain_path;
     if (terrain_planner_.PlanPathFromNodeToNode(node_ptr1, node_ptr2, terrain_path)) {

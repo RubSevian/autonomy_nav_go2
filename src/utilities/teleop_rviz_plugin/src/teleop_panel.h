@@ -1,3 +1,7 @@
+/**
+ * @file teleop_panel.h
+ * @brief Teleop panel interfaces, state and value helpers.
+ */
 #ifndef TELEOP_PANEL_H
 #define TELEOP_PANEL_H
 
@@ -21,24 +25,51 @@
 #include <std_msgs/msg/string.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 
+/**
+ * @brief Q line edit state and value representation used by this component.
+ */
 class QLineEdit;
 
 namespace teleop_rviz_plugin
 {
 
+/**
+ * @brief RViz pointer-control widget emitting held linear/angular velocity requests.
+ */
 class DriveWidget;
 
+/**
+ * @brief RViz operator panel forwarding explicit user controls and retained panel settings.
+ */
 class TeleopPanel: public rviz_common::Panel
 {
 Q_OBJECT
 public:
+  /**
+   * @brief Construct TeleopPanel from the supplied dependencies and initial configuration.
+   * @param parent Unused by this implementation; retained by the declared interface.
+   */
   TeleopPanel( QWidget* parent = 0 );
 
 public Q_SLOTS:
+  /**
+   * @brief Replace the configured vel.
+   * @param[in] linear_velocity_ Linear velocity value in the representation given by `float
+   *   linear_velocity_`.
+   * @param[in] angular_velocity_ Angular velocity value in the representation given by `float
+   *   angular_velocity_`.
+   * @param[in] mouse_pressed_ Whether mouse pressed is selected for this operation.
+   */
   void setVel( float linear_velocity_, float angular_velocity_, bool mouse_pressed_ );
 
 protected Q_SLOTS:
+  /**
+   * @brief Handle the first operator-panel button action.
+   */
   void pressButton1();
+  /**
+   * @brief Publish the current operator velocity request.
+   */
   void sendVel();
 
 protected:

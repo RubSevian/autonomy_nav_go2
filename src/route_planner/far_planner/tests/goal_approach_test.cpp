@@ -1,6 +1,14 @@
+/**
+ * @file goal_approach_test.cpp
+ * @brief Goal approach test assertion fixtures and regression contracts.
+ */
 #include "far_planner/goal_approach.h"
 #include <cassert>
 #include <cmath>
+/**
+ * @brief Run the assertions and fixtures for goal approach contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
  using D=GoalApproach::Decision;
  // Previous physical trial: 24.13 cm must now retain the route, not hold.

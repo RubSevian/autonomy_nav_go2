@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_drift.py
+# @brief Subscriber-only trajectory capture with explicit operator phase marks.
 """Subscriber-only trajectory capture with explicit operator phase marks."""
 import argparse,csv,json,math,select,signal,sys,time,shutil,subprocess,os
 from ros_shutdown import close_with_timeout
@@ -8,6 +10,11 @@ from status_capture import StatusCapture,event_signature
 from pathlib import Path
 from nav_capture_common import atomic,diagnostic_statuses,default_recording_profile,recording_config,LaunchResourceSampler
 
+## @brief Capture bounded passive navigation, mission, localization and resource evidence into a new
+#   recording directory.
+# @return `0 if clean_shutdown else 70`.
+# @details Invokes `(out / 'navigation_profile.yaml').write_text`, `(out /
+#   'recording_config.yaml').write_text` on the owned/configured resources.
 def main():
  p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--output',type=Path);p.add_argument('--seconds',type=int)
  p.add_argument('--until-shutdown',action='store_true',help='Keep the full mission/return recording until launch shutdown or sample capacity')
@@ -59,16 +66,33 @@ def main():
  velocity_count=0
  temperatures=TemperatureCapture(n,out)
  statuses=StatusCapture(statusfile,config['status_period_s'])
+ ## @brief Pair ROS time with the midpoint of two host-monotonic reads and report the pairing span.
+ # @return Tuple containing `(before + after) // 2`, `ros`, `after - before`.
  def clocks():
   before=time.monotonic_ns();ros=n.get_clock().now().nanoseconds;after=time.monotonic_ns()
   return (before+after)//2,ros,after-before
+ ## @brief Record the received termination signal as the recorder stop reason.
+ # @param sig Received operating-system signal number converted into the recorder stop reason.
+ # @param frame Unused compatibility argument accepted to match the existing callback, adapter or
+ #   regression-fixture signature.
  def interrupted(sig,frame):
   nonlocal stop,stop_reason
   stop=True;stop_reason=signal.Signals(sig).name
  signal.signal(signal.SIGINT,interrupted);signal.signal(signal.SIGTERM,interrupted)
+ ## @brief Count stream receipts and track their first/last host-monotonic times and largest
+ #   callback gap.
+ # @param topic ROS topic name identifying the recorded/queried stream.
+ # @param m Unused compatibility argument accepted to match the existing callback, adapter or
+ #   regression-fixture signature.
+ # @param info Unused compatibility argument accepted to match the existing callback, adapter or
+ #   regression-fixture signature.
  def count(topic,m,info=None):
   now=time.monotonic_ns();d=streams.setdefault(topic,{'count':0,'first_ns':now,'last_ns':now,'max_gap_ns':0})
   d['count']+=1;d['max_gap_ns']=max(d['max_gap_ns'],now-d['last_ns']);d['last_ns']=now
+ ## @brief Append original odometry, receipt clocks and validity evidence until the pose capacity is
+ #   exhausted.
+ # @param m Original stamped odometry with pose, frames and source/receipt clock metadata.
+ # @param info Original ROS middleware message information associated with the received sample.
  def odom(m,info):
   nonlocal stop,stop_reason
   now,ros,pair_span=clocks();count('odom',m);p=m.pose.pose.position;q=m.pose.pose.orientation
@@ -77,6 +101,8 @@ def main():
   values=[p.x,p.y,p.z,q.x,q.y,q.z,q.w,yaw]
   rows.append([now,m.header.stamp.sec*10**9+m.header.stamp.nanosec,phase,m.header.frame_id,m.child_frame_id,*values,all(math.isfinite(v) for v in values) and .5<sum(v*v for v in [q.x,q.y,q.z,q.w])<1.5 and bool(m.header.frame_id),info['source_timestamp'],info['received_timestamp'],ros,pair_span])
   odometrywriter.writerow(rows[-1])
+ ## @brief Record measured velocity and covariance with original source and paired receipt clocks.
+ # @param m Original stamped velocity/covariance message at the Point-LIO reference frame.
  def velocity(m):
   nonlocal velocity_count,stop,stop_reason
   if velocity_count>=config['pose_capacity']:
@@ -85,6 +111,9 @@ def main():
   velocitywriter.writerow([now,ros,pair_span,m.header.stamp.sec*10**9+m.header.stamp.nanosec,
                            m.header.frame_id,v.x,v.y,v.z,w.x,w.y,w.z,*m.twist.covariance])
   velocity_count+=1;count('/point_lio/velocity',m)
+ ## @brief Record mission status transitions and retain its state/session for temperature context.
+ # @param m Original serialized mission status used to retain FSM/attempt boundaries and thermal
+ #   context.
  def mission(m):
   try:
    data=json.loads(m.data)
@@ -95,6 +124,10 @@ def main():
    statuses.record({'mono_ns':time.monotonic_ns(),'topic':'/go2/mission/status',
                     'data':{k:data[k] for k in keys if k in data}},event_signature(data))
   except (ValueError,TypeError):pass
+ ## @brief Record serialized diagnostic state using JSON/YAML parsing for semantic transition
+ #   signatures.
+ # @param topic ROS topic name identifying the recorded/queried stream.
+ # @param m Original serialized status message retained with a semantic transition signature.
  def state(topic,m):
   try:data=json.loads(m.data)
   except (ValueError,TypeError):
@@ -108,6 +141,9 @@ def main():
  for typ,topic in [(PointCloud2,'/utlidar/cloud'),(PointCloud2,'/registered_scan'),(Imu,'/utlidar/imu')]:subs.append(n.create_subscription(typ,topic,lambda m,t=topic:count(t,m),qos_profile_sensor_data,raw=True,event_callbacks=sub_events))
  for topic in ['/go2/locomotion_status','/utlidar/time_alignment','/go2/navigation/status',config['point_lio_timing_topic']]:
   subs.append(n.create_subscription(String,topic,lambda m,t=topic:state(t,m),10,event_callbacks=sub_events))
+ ## @brief Count a diagnostic stream and record its normalized status transitions.
+ # @param topic ROS topic name identifying the recorded/queried stream.
+ # @param m Original diagnostic array normalized into the bounded status capture.
  def diagnostic(topic,m):
   count(topic,m)
   data=diagnostic_statuses(m)
@@ -115,11 +151,17 @@ def main():
  for topic in ['/far/planner_status','/local_planner/status','/path_follower/status']:
   qos=QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL) if topic=='/far/planner_status' else 10
   subs.append(n.create_subscription(DiagnosticArray,topic,lambda m,t=topic:diagnostic(t,m),qos,event_callbacks=sub_events))
+ ## @brief Record a path's pose count and original header without retaining its entire geometry.
+ # @param topic ROS topic name identifying the recorded/queried stream.
+ # @param m Original path message whose header and number of poses are recorded.
  def path_record(topic,m):
   count(topic,m)
   statusfile.write(json.dumps({'mono_ns':time.monotonic_ns(),'topic':topic,'poses':len(m.poses),'header_ns':m.header.stamp.sec*10**9+m.header.stamp.nanosec})+'\n')
  for topic in ['/path','/point_lio/path']:
   subs.append(n.create_subscription(NavPath,topic,lambda m,t=topic:path_record(t,m),qos_profile_sensor_data,event_callbacks=sub_events))
+ ## @brief Record a stamped candidate velocity request with paired receipt clock evidence.
+ # @param topic ROS topic name identifying the recorded/queried stream.
+ # @param m Original stamped velocity-candidate message recorded with paired receipt clocks.
  def candidate(topic,m):
   now,ros,pair_span=clocks();count(topic,m)
   statusfile.write(json.dumps({'mono_ns':now,'receipt_ros_ns':ros,'clock_pair_span_ns':pair_span,
@@ -163,6 +205,7 @@ def main():
   atomic(out/'marks.json',events);atomic(out/'streams.json',streams)
   atomic(out/'capture.json',{'duration_s':time.monotonic()-begin,'planned_duration_s':None if a.until_shutdown else a.seconds,'until_shutdown':a.until_shutdown,'poses':len(rows),'velocity_samples':velocity_count,'temperature_samples':temperatures.samples,'temperature_period_s':1.0,'file_flush_period_s':1.0,'status_recording':statuses.summary(),'capacity':config['pose_capacity'],'complete':capture_error is None and len(rows)<config['pose_capacity'] and velocity_count<config['pose_capacity'],'stop_reason':stop_reason,'error':capture_error,'recording_config':config,'config_path':str(a.config.resolve()),'own_publishers':[],'own_clients':[],'queue_drops':'NOT_OBSERVABLE','ground_truth':False})
   temperatures.close();velocityfile.close();statusfile.close();resourcefile.close()
+  ## @brief Shut down the recorder executor, node and ROS context.
   def close_ros():executor.shutdown();n.destroy_node();rclpy.try_shutdown()
   clean_shutdown=close_with_timeout(close_ros)
   atomic(out/'shutdown.json',dict(dds_cleanup_complete=clean_shutdown,cleanup_timeout_s=5.,files_closed=True))

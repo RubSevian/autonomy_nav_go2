@@ -1,3 +1,7 @@
+/**
+ * @file path_validation_test.cpp
+ * @brief Path validation test assertion fixtures and regression contracts.
+ */
 #include "far_planner/path_validation.h"
 
 #include <cassert>
@@ -6,12 +10,22 @@
 #include <memory>
 #include <vector>
 
+/**
+ * @brief Create a convex navigation-node fixture at the requested X position and ID.
+ * @param[in] id Id value in the representation given by `std::size_t id`.
+ * @param[in] x X value in the representation given by `float x`.
+ * @return Current `node` value.
+ */
 static NavNodePtr Node(std::size_t id, float x) {
   auto node = std::make_shared<NavNode>();
   node->id = id; node->position = Point3D(x, 0.0f, 0.0f); node->free_direct = NodeFreeDirect::CONVEX;
   return node;
 }
 
+/**
+ * @brief Run the assertions and fixtures for path validation contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   using FARPathValidation::ReconstructAndValidate;
   using FARPathValidation::Status;

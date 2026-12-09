@@ -1,3 +1,5 @@
+## @file test_launch_contract.py
+# @brief Resolve launch actions without starting any node or ROS domain.
 """Resolve launch actions without starting any node or ROS domain."""
 import importlib.util
 import os
@@ -19,6 +21,11 @@ captured=[];realnode=m.Node
 m.Node=lambda **kw:captured.append(kw) or realnode(**kw)
 with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
     f.write(b'acc_bias_x: 0\nacc_bias_y: 0\nacc_bias_z: 0\nang_bias_x: 0\nang_bias_y: 0\nang_bias_z: 0\nang_z2x_proj: 0\nang_z2y_proj: 0\n');f.flush()
+    ## @brief Build a launch context with the requested navigation stage and explicit
+    #   profile/calibration paths.
+    # @param stage Explicit navigation launch stage selected for the regression context.
+    # @param path Input/output filesystem path used by the operation.
+    # @return `c`.
     def context(stage,path=f.name):
         c=LaunchContext();c.launch_configurations.update(stage=stage,observe_only='false',calibration_path=path,sensor_offset_x='0.3',sensor_offset_y='0.0',profile_path=str(p.parents[1]/'config/real_navigation.yaml'));return c
     for stage in ('command_test','localization','local','far'):

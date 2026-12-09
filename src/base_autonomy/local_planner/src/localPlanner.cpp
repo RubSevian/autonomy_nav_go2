@@ -1,3 +1,7 @@
+/**
+ * @file localPlanner.cpp
+ * @brief Local planner component implementation and executable support.
+ */
 #include <math.h>
 #include <cmath>
 #include <time.h>
@@ -183,6 +187,9 @@ std::chrono::steady_clock::time_point waypointReceive;
 size_t lastLaserInputPoints = 0;
 size_t lastTerrainInputPoints = 0;
 
+/**
+ * @brief Local planner status data state and value representation used by this component.
+ */
 struct LocalPlannerStatusData {
   size_t plannerCloudPoints = 0;
   size_t plannerCloudCropPoints = 0;
@@ -267,6 +274,14 @@ float vehicleX = 0, vehicleY = 0, vehicleZ = 0;
 pcl::VoxelGrid<pcl::PointXYZI> laserDwzFilter, terrainDwzFilter;
 rclcpp::Node::SharedPtr nh;
 
+/**
+ * @brief Publish local status.
+ * @param[in] state State snapshot consumed or populated by this operation; ownership is determined
+ *   by the parameter qualifiers.
+ * @param[in] code Code text used by this operation.
+ * @param[in] text Text text used by this operation.
+ * @param[in] force Whether force is selected for this operation.
+ */
 void publishLocalStatus(const std::string& state, const std::string& code,
                         const std::string& text, bool force = false)
 {
@@ -410,6 +425,10 @@ void publishLocalStatus(const std::string& state, const std::string& code,
   localStatusPub->publish(array);
 }
 
+/**
+ * @brief Handle incoming odometry data and update the component state used by its processing loop.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   const auto& p = odom->pose.pose.position;
@@ -438,6 +457,12 @@ void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
   hasOdometry = true;
 }
 
+/**
+ * @brief Handle incoming laser cloud data and update the component state used by its processing
+ *   loop.
+ * @param[in] laserCloud2 Laser cloud2 geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laserCloud2)
 {
   if (!useTerrainAnalysis) {
@@ -474,6 +499,12 @@ void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laser
   }
 }
 
+/**
+ * @brief Handle incoming terrain cloud data and update the component state used by its processing
+ *   loop.
+ * @param[in] terrainCloud2 Terrain cloud2 geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr terrainCloud2)
 {
   if (useTerrainAnalysis) {
@@ -510,6 +541,10 @@ void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr ter
   }
 }
 
+/**
+ * @brief Handle incoming joystick data and update the component state used by its processing loop.
+ * @param[in] joy Joy exposing `axes`.
+ */
 void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 {
   joyTime = nh->now().seconds();
@@ -538,6 +573,10 @@ void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
   }
 }
 
+/**
+ * @brief Handle incoming goal data and update the component state used by its processing loop.
+ * @param[in] goal Goal exposing `point`.
+ */
 void goalHandler(const geometry_msgs::msg::PointStamped::ConstSharedPtr goal)
 {
   if (!std::isfinite(goal->point.x) || !std::isfinite(goal->point.y)) {
@@ -552,6 +591,11 @@ void goalHandler(const geometry_msgs::msg::PointStamped::ConstSharedPtr goal)
   waypointReceive = std::chrono::steady_clock::now();
 }
 
+/**
+ * @brief Handle incoming navigation active data and update the component state used by its
+ *   processing loop.
+ * @param[in] active Whether the supplied operation or ownership evidence is currently active.
+ */
 void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
 {
   const bool wasNavigationActive = navigationActive;
@@ -567,6 +611,11 @@ void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
   }
 }
 
+/**
+ * @brief Handle incoming speed data and update the component state used by its processing loop.
+ * @param[in] speed Speed value in the representation given by `const
+ *   std_msgs::msg::Float32::ConstSharedPtr speed`.
+ */
 void speedHandler(const std_msgs::msg::Float32::ConstSharedPtr speed)
 {
   double speedTime = nh->now().seconds();
@@ -578,6 +627,10 @@ void speedHandler(const std_msgs::msg::Float32::ConstSharedPtr speed)
   }
 }
 
+/**
+ * @brief Handle incoming boundary data and update the component state used by its processing loop.
+ * @param[in] boundary Boundary exposing `polygon`.
+ */
 void boundaryHandler(const geometry_msgs::msg::PolygonStamped::ConstSharedPtr boundary)
 {
   boundaryCloud->clear();
@@ -617,6 +670,12 @@ void boundaryHandler(const geometry_msgs::msg::PolygonStamped::ConstSharedPtr bo
   }
 }
 
+/**
+ * @brief Handle incoming added obstacles data and update the component state used by its processing
+ *   loop.
+ * @param[in] addedObstacles2 Added obstacles2 geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void addedObstaclesHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr addedObstacles2)
 {
   addedObstacles->clear();
@@ -628,6 +687,12 @@ void addedObstaclesHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr a
   }
 }
 
+/**
+ * @brief Handle incoming check obstacle data and update the component state used by its processing
+ *   loop.
+ * @param[in] checkObs Check obs value in the representation given by `const
+ *   std_msgs::msg::Bool::ConstSharedPtr checkObs`.
+ */
 void checkObstacleHandler(const std_msgs::msg::Bool::ConstSharedPtr checkObs)
 {
   double checkObsTime = nh->now().seconds();
@@ -636,6 +701,11 @@ void checkObstacleHandler(const std_msgs::msg::Bool::ConstSharedPtr checkObs)
   }
 }
 
+/**
+ * @brief Read ply header.
+ * @param filePtr File ptr value in the representation given by `FILE *filePtr`.
+ * @return Current `pointNum` value.
+ */
 int readPlyHeader(FILE *filePtr)
 {
   char str[50];
@@ -663,6 +733,9 @@ int readPlyHeader(FILE *filePtr)
   return pointNum;
 }
 
+/**
+ * @brief Read start paths.
+ */
 void readStartPaths()
 {
   string fileName = pathFolder + "/startPaths.ply";
@@ -697,6 +770,9 @@ void readStartPaths()
 }
 
 #if PLOTPATHSET == 1
+/**
+ * @brief Read paths.
+ */
 void readPaths()
 {
   string fileName = pathFolder + "/paths.ply";
@@ -738,6 +814,9 @@ void readPaths()
 }
 #endif
 
+/**
+ * @brief Read path list.
+ */
 void readPathList()
 {
   string fileName = pathFolder + "/pathList.ply";
@@ -777,6 +856,11 @@ void readPathList()
 }
 
 
+/**
+ * @brief Publish collision envelope.
+ * @param[in] activePathScale Active path scale value in the representation given by `float
+ *   activePathScale`.
+ */
 void publishCollisionEnvelope(float activePathScale)
 {
   // This marker grid is diagnostic only; do not recompute it at planner rate
@@ -879,6 +963,9 @@ void publishCollisionEnvelope(float activePathScale)
   collisionEnvelopePub->publish(markers);
 }
 
+/**
+ * @brief Read correspondences.
+ */
 void readCorrespondences()
 {
   string fileName = pathFolder + "/correspondences.txt";
@@ -917,6 +1004,16 @@ void readCorrespondences()
   fclose(filePtr);
 }
 // Exactly the same group centreline is used here and in the published /path.
+/**
+ * @brief Exactly the same group centreline is used here and in the published /path.
+ * @param[in] group_id Group id value checked against `groupNum`.
+ * @param[in] rotation Rotation value in the representation given by `double rotation`.
+ * @param[in] active_scale Active scale value in the representation given by `double active_scale`.
+ * @param[in] active_range Active range value in the representation given by `double active_range`.
+ * @param[in] relative_goal_distance Relative goal distance value in the representation given by
+ *   `double relative_goal_distance`.
+ * @return Current `samples` value.
+ */
 std::vector<local_planner::Point2D> groupPathSamples(
     int group_id, double rotation, double active_scale,
     double active_range, double relative_goal_distance) {
@@ -933,6 +1030,9 @@ std::vector<local_planner::Point2D> groupPathSamples(
   return samples;
 }
 
+/**
+ * @brief Narrow check result state and value representation used by this component.
+ */
 struct NarrowCheckResult {
   bool free = false;
   double min_clearance = 0.0;
@@ -942,6 +1042,12 @@ struct NarrowCheckResult {
   local_planner::Point2D blocking_point;
 };
 
+/**
+ * @brief Map a narrow-passage rejection reason to its diagnostic counter index.
+ * @param[in] reason Diagnostic reason identifying why the operation is rejected, stopped or
+ *   invalidated.
+ * @return The `int` result computed from the accepted input values.
+ */
 int narrowReasonIndex(const std::string& reason) {
   if (reason == "NARROW_GEOMETRY_UNAVAILABLE") return 0;
   if (reason == "NARROW_CURVATURE_TOO_HIGH") return 1;
@@ -950,6 +1056,17 @@ int narrowReasonIndex(const std::string& reason) {
   return -1;
 }
 
+/**
+ * @brief Check narrow group.
+ * @param[in] group_id Group id value in the representation given by `int group_id`.
+ * @param[in] rotation Rotation value in the representation given by `double rotation`.
+ * @param[in] active_scale Active scale value in the representation given by `double active_scale`.
+ * @param[in] active_range Active range value in the representation given by `double active_range`.
+ * @param[in] relative_goal_distance Relative goal distance value in the representation given by
+ *   `double relative_goal_distance`.
+ * @param[in] obstacles Obstacles exposing `points`.
+ * @return Current `result` value.
+ */
 NarrowCheckResult checkNarrowGroup(int group_id, double rotation,
                                    double active_scale, double active_range,
                                    double relative_goal_distance,
@@ -1023,6 +1140,13 @@ NarrowCheckResult checkNarrowGroup(int group_id, double rotation,
   return result;
 }
 
+/**
+ * @brief Publish narrow markers.
+ * @param[in] path Path geometry or filesystem path handled by this operation, as identified by its
+ *   declared type.
+ * @param[in] critical Whether critical is selected for this operation.
+ * @param[in] turn_radius Turn radius value in the representation given by `double turn_radius`.
+ */
 void publishNarrowMarkers(const nav_msgs::msg::Path& path, bool critical,
                           double turn_radius) {
   if (!enableNarrowRecoveredSelection || !narrowMarkerPub) return;
@@ -1105,6 +1229,13 @@ void publishNarrowMarkers(const nav_msgs::msg::Path& path, bool critical,
   narrowMarkerPub->publish(array);
 }
 
+/**
+ * @brief Run the local planner executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_motion_capture_smoke.py
+# @brief Synthetic recorder integration on domain173/loopback; no robot nodes or SDK.
 """Synthetic recorder integration on domain173/loopback; no robot nodes or SDK."""
 import json
 import os
@@ -16,6 +18,9 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 
 
+## @brief Verify complete mission-window pose/velocity capture using synthetic isolated ROS
+#   publishers.
+# @throws RuntimeError Raised with `'Requires isolated ROS domain173 and loopback DDS'`.
 def main():
     if os.environ.get('ROS_DOMAIN_ID')!='173' or 'name="lo"' not in os.environ.get('CYCLONEDDS_URI',''):
         raise RuntimeError('Requires isolated ROS domain173 and loopback DDS')

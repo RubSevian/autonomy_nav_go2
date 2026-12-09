@@ -1,3 +1,7 @@
+% @file path_generator.m
+% @brief Generate the local planner's spline path library and voxel correspondence files.
+% Path coordinates are in metres; spline steering angles are in degrees.
+% Running this script writes planner assets into the current working directory.
 clc;
 clear all;
 close all;

@@ -1,3 +1,5 @@
+## @file relay_diagnostics.py
+# @brief Bounded, optional callback timing; never changes samples or clock decisions.
 """Bounded, optional callback timing; never changes samples or clock decisions."""
 
 from collections import deque
@@ -6,9 +8,16 @@ import threading
 import time
 
 
+## @brief Measure callback timing, scheduler work and original source ordering without altering
+#   messages.
 class RelayDiagnostics:
     """Single-executor counters with one scheduler read per summary period."""
 
+    ## @brief Initialize original-input timing counters and separate wall/CPU scheduler
+    #   observations.
+    # @param period_s Configured periodic sampling interval in seconds.
+    # @param mono Injectable host-monotonic clock returning nanoseconds.
+    # @param cpu Injectable thread-CPU clock returning nanoseconds.
     def __init__(self, period_s, mono=time.monotonic_ns, cpu=time.thread_time_ns):
         self.period_ns = round(period_s * 1e9)
         self.mono, self.cpu = mono, cpu
@@ -18,6 +27,9 @@ class RelayDiagnostics:
         self.previous_sched = None
         self.streams = {}
 
+    ## @brief Access bounded per-stream receipt and scheduler diagnostics.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
+    # @return `self.streams[name]`.
     def stream(self, name):
         if name not in self.streams:
             self.streams[name] = dict(
@@ -28,9 +40,19 @@ class RelayDiagnostics:
             )
         return self.streams[name]
 
+    ## @brief Construct a callback wrapper that measures work without modifying its input.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
+    # @param callback Existing callback to invoke with the original input sample.
+    # @return `measured`.
     def wrap(self, name, callback):
         # Two required arguments accept rclpy's MessageInfo without assuming
         # that remote header clocks are aligned to local wall time.
+        ## @brief Record callback timing around the original message callback invocation.
+        # @param message Original subscription message forwarded unchanged to the measured
+        #   callback.
+        # @param info Original ROS middleware message information associated with the received
+        #   sample.
+        # @return Result of `callback(message)`.
         def measured(message, info):
             begin = self.mono()
             cpu_begin = self.cpu()
@@ -60,6 +82,10 @@ class RelayDiagnostics:
                 s['wall_max_ns'] = max(s['wall_max_ns'], wall)
         return measured
 
+    ## @brief Observe source timestamp order independently of callback receipt timing.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
+    # @param source_ns Original sensor acquisition timestamp in nanoseconds; not a callback-time
+    #   replacement.
     def observe_header(self, name, source_ns):
         s = self.stream(name)
         previous = s['source_last_ns']
@@ -70,6 +96,9 @@ class RelayDiagnostics:
             s['source_repeats'] += delta == 0
         s['source_last_ns'] = source_ns
 
+    ## @brief Copy relay timing, scheduler and source-order counters.
+    # @return Depending on the accepted/rejected branch: `self.cached`.
+    # @details Updates stored `previous_sched`, `cached`, `last_summary_ns`.
     def snapshot(self):
         now = self.mono()
         if self.cached is not None and now - self.last_summary_ns < self.period_ns:

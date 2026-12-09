@@ -1,3 +1,5 @@
+## @file test_profile_goal.py
+# @brief Exercise offline regressions for profile goal.
 import copy
 from pathlib import Path
 import sys
@@ -9,7 +11,9 @@ from navigation_profile import load_profile, component_parameters
 from navigation_goal import GoalTracker
 from navigation_gate import NavigationGate
 
+## @brief Group the profile goal regression cases and their isolated fixtures.
 class ProfileGoalTest(unittest.TestCase):
+    ## @brief Verify optional input diagnostics reject invalid settings.
     def test_optional_input_diagnostics_reject_invalid_settings(self):
         source=Path(__file__).resolve().parents[1]/'config/real_navigation.yaml'
         profile=load_profile(source)
@@ -21,6 +25,7 @@ class ProfileGoalTest(unittest.TestCase):
                 path=Path(directory)/'nav.yaml';path.write_text(yaml.safe_dump(invalid))
                 with self.assertRaisesRegex(ValueError,'input_diagnostics'):load_profile(path)
 
+    ## @brief Verify source motion profile survives checkout relocation.
     def test_source_motion_profile_survives_checkout_relocation(self):
         import shutil
         source = Path(__file__).resolve().parents[1] / 'config/real_navigation.yaml'
@@ -40,6 +45,7 @@ class ProfileGoalTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_profile(moved)
 
+    ## @brief Verify mission lease 500ms is independent of command and tf.
     def test_mission_lease_500ms_is_independent_of_command_and_tf(self):
         import json
         from mission_health import MissionHealth
@@ -63,6 +69,7 @@ class ProfileGoalTest(unittest.TestCase):
                 path=Path(directory)/'nav.yaml';path.write_text(yaml.safe_dump(invalid))
                 with self.assertRaisesRegex(ValueError,'mission_health_timeout_s'):load_profile(path)
 
+    ## @brief Verify profile speed is accepted by runtime gate.
     def test_profile_speed_is_accepted_by_runtime_gate(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         limits=tuple(profile['bridge'][k] for k in ('vx_limit','vy_limit','wz_limit'))
@@ -81,6 +88,7 @@ class ProfileGoalTest(unittest.TestCase):
         for invalid in ((0,.1,.1),(.35,-1,.1),(.35,.1,float("nan"))):
             with self.assertRaises(ValueError):NavigationGate(limits=invalid)
 
+    ## @brief Verify configured limits have no second numeric ceiling.
     def test_configured_limits_have_no_second_numeric_ceiling(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         profile['local'].update(max_speed_mps=.6,max_yaw_rate_rps=.8,max_accel_mps2=.4)
@@ -90,6 +98,7 @@ class ProfileGoalTest(unittest.TestCase):
         self.assertEqual(NavigationGate(limits=(.6,.6,.8),max_linear_speed=.6).limits,(.6,.6,.8))
         self.assertEqual(loaded['local']['max_speed_mps'],.6)
 
+    ## @brief Verify nominal profile.
     def test_nominal_profile(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         self.assertEqual(profile['robot']['length_m'],.62)
@@ -100,6 +109,7 @@ class ProfileGoalTest(unittest.TestCase):
         self.assertFalse(profile['local']['narrow_recovered_selection'])
         self.assertEqual(profile['calibration']['rotation_speed_rps'],.7)
 
+    ## @brief Verify incompatible geometry and limits.
     def test_incompatible_geometry_and_limits(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         for section,key,value in [('calibration','rotation_speed_rps',0.),('calibration','rotation_speed_rps',2.),('robot','width_m',1.),('bridge','wz_limit',0),('bridge','vx_limit',0),('bridge','command_timeout_s',.5),('local','stop_distance_m',.3),('local','search_radius_m',float('nan')),('local','narrow_passage','false')]:
@@ -108,6 +118,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError):load_profile(file.name)
 
+    ## @brief Verify invalid pairing profile settings.
     def test_invalid_pairing_profile_settings(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         for key,value in [('tf_pair_history_s',.4),('tf_pair_max_samples',True),
@@ -119,6 +130,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError,msg=key):load_profile(file.name)
 
+    ## @brief Verify invalid pointlio queue settings.
     def test_invalid_pointlio_queue_settings(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         for key,value in [('queues.lidar_subscription_depth',0),('queues.imu_subscription_depth',True),
@@ -132,6 +144,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError,msg=key):load_profile(file.name)
 
+    ## @brief Verify duplicate cancel and new goal.
     def test_duplicate_cancel_and_new_goal(self):
         g=GoalTracker();self.assertTrue(g.accept((1.,0.,0.),'map',100,1.))
         self.assertFalse(g.accept((1.,0.,0.),'map',101,2.))
@@ -140,6 +153,7 @@ class ProfileGoalTest(unittest.TestCase):
         g.reset();self.assertTrue(g.accept((1.,0.,0.),'map',200,4.))
         self.assertEqual(g.revision,2)
 
+    ## @brief Verify pointlio unique initialization count.
     def test_pointlio_unique_initialization_count(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         self.assertEqual(component_parameters(profile)['laserMapping']['mapping.imu_init_samples'],100)
@@ -150,6 +164,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError):load_profile(file.name)
 
+    ## @brief Verify invalid sensor time settings.
     def test_invalid_sensor_time_settings(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         edits=[('time_warmup_s',0.),('time_margin_s',float('nan')),('time_status_period_s',0.),
@@ -164,6 +179,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError,msg=key):load_profile(file.name)
 
+    ## @brief Verify no duplicate derived values or wrong sensor contract.
     def test_no_duplicate_derived_values_or_wrong_sensor_contract(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         edits=[('pathFollower','maxSpeed',.5),('pathFollower','sendSportCommand',True),
@@ -181,6 +197,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError,msg=f'{section}.{key}'):load_profile(file.name)
 
+    ## @brief Verify common values propagate without mutating source.
     def test_common_values_propagate_without_mutating_source(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         profile['robot']['sensor_offset_x_m']=.31
@@ -195,6 +212,7 @@ class ProfileGoalTest(unittest.TestCase):
         self.assertEqual(nodes['far_planner']['g_planner/converge_distance'],.3)
         self.assertNotIn('sensorOffsetX',profile['nodes']['localPlanner'])
 
+    ## @brief Verify approach radius is independent of arrival and stop.
     def test_approach_radius_is_independent_of_arrival_and_stop(self):
         profile=load_profile(Path(__file__).resolve().parents[1]/'config/real_navigation.yaml')
         profile['local']['near_goal_distance_m']=.9
@@ -213,6 +231,7 @@ class ProfileGoalTest(unittest.TestCase):
                 yaml.safe_dump(changed,file);file.flush()
                 with self.assertRaises(ValueError):load_profile(file.name)
 
+    ## @brief Verify local arrival dwell and departure.
     def test_local_arrival_dwell_and_departure(self):
         g=GoalTracker();g.accept((1.,0.,0.),'map',100,1.)
         g.position(.8,0.,2.,True);g.position(.7,0.,2.4,True)
@@ -221,6 +240,7 @@ class ProfileGoalTest(unittest.TestCase):
         self.assertEqual(g.state,'SUCCEEDED')
         g.position(0.,0.,4.,True);self.assertEqual(g.state,'SUCCEEDED')
 
+    ## @brief Verify local dwell restarts after readiness loss.
     def test_local_dwell_restarts_after_readiness_loss(self):
         g=GoalTracker();g.accept((1.,0.,0.),'map',100,1.)
         g.position(.9,0.,2.,True);g.position(.9,0.,2.4,False)
@@ -229,6 +249,7 @@ class ProfileGoalTest(unittest.TestCase):
         g.position(.9,0.,3.6,True)
         self.assertEqual(g.state,'SUCCEEDED')
 
+    ## @brief Verify far requested vs adjusted and stale status.
     def test_far_requested_vs_adjusted_and_stale_status(self):
         g=GoalTracker();g.accept((1.,0.,0.),'map',100,1.)
         fields=dict(goal_original_x='1',goal_original_y='0',goal_original_z='0',reason_code='GOAL_REACHED')

@@ -1,3 +1,5 @@
+## @file test_temperature_capture.py
+# @brief Exercise offline regressions for temperature capture.
 import csv
 from pathlib import Path
 import sys
@@ -9,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from temperature_capture import TemperatureCapture, thermal_rows
 
 
+## @brief Verify missing and old data are distinguishable.
 def test_missing_and_old_data_are_distinguishable():
     missing = list(thermal_rows(9_000_000_000, 10, ('SEARCH', 'm1', 8_000_000_000), None, None))
     assert len(missing) == 26
@@ -21,6 +24,7 @@ def test_missing_and_old_data_are_distinguishable():
     assert rows[0]['temperature_c'] == 30
 
 
+## @brief Verify invalid and nonfinite values never become zero.
 def test_invalid_and_nonfinite_values_never_become_zero():
     arm = dict(mos=[float('nan')]*7, rotor=[45]*7, valid=[False]+[True]*6)
     rows = list(thermal_rows(10, 10, ('UNKNOWN', '', 0), None, arm))[12:]
@@ -29,10 +33,19 @@ def test_invalid_and_nonfinite_values_never_become_zero():
     assert rows[3]['temperature_c'] == 45
 
 
+## @brief Verify native temperature sampling preserves frame age and rejects invalid data.
+# @param tmp_path Value supplied to `TemperatureCapture`.
 def test_native_temperature_sampling_preserves_frame_age_and_rejects_invalid_data(tmp_path):
     import json
     pytest.importorskip('rclpy')
+    ## @brief Provide the synthetic `create_subscription` interface for temperature capture
+    #   regressions.
     class Node:
+        ## @brief Reject the legacy lowstate topic and capture the requested subscription contract.
+        # @param args Operand used in `args[1] != '/lowstate'`, `args[1]`.
+        # @param kwargs Captured keyword subscription options returned with positional endpoint
+        #   arguments.
+        # @return Tuple containing `args`, `kwargs`.
         def create_subscription(self, *args, **kwargs):
             assert args[1] != '/lowstate'
             return (args, kwargs)
@@ -65,10 +78,19 @@ def test_native_temperature_sampling_preserves_frame_age_and_rejects_invalid_dat
     assert rows[64]['temperature_c'] == '' and rows[64]['error']
 
 
+## @brief Verify future native frame and missing source never become valid.
+# @param tmp_path Value supplied to `TemperatureCapture`.
 def test_future_native_frame_and_missing_source_never_become_valid(tmp_path):
     import json
     pytest.importorskip('rclpy')
+    ## @brief Provide the synthetic `create_subscription` interface for temperature capture
+    #   regressions.
     class Node:
+        ## @brief Accept a synthetic subscription request without creating any ROS endpoint.
+        # @param args Unused compatibility argument accepted to match the existing callback,
+        #   adapter or regression-fixture signature.
+        # @param kwargs Unused compatibility argument accepted to match the existing callback,
+        #   adapter or regression-fixture signature.
         def create_subscription(self, *args, **kwargs):return None
     capture=TemperatureCapture(Node(),tmp_path)
     now=time.monotonic_ns()

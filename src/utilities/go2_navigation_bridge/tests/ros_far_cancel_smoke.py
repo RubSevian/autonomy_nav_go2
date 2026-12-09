@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_far_cancel_smoke.py
+# @brief Real FAR process, isolated ROS domain; no sensors/leg/arm/Sport processes.
 """Real FAR process, isolated ROS domain; no sensors/leg/arm/Sport processes."""
 import os
 import json

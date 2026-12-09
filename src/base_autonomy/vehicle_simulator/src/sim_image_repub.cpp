@@ -1,3 +1,7 @@
+/**
+ * @file sim_image_repub.cpp
+ * @brief Sim image repub component implementation and executable support.
+ */
 #include "rclcpp/rclcpp.hpp"
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
@@ -17,6 +21,12 @@ std::string depth_raw_out_topic = "/camera/depth/image";
 rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr pub_sem;
 rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr pub_depth;
 
+/**
+ * @brief Decode the incoming compressed image and publish the corresponding image message.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ * @param[in] publisher Publisher exposing `publish`.
+ */
 void repub_handler(const sensor_msgs::msg::CompressedImage::SharedPtr msg, rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr publisher)
 {
     cv::Mat frame = cv::imdecode(cv::Mat(msg->data), 1);
@@ -30,6 +40,13 @@ void repub_handler(const sensor_msgs::msg::CompressedImage::SharedPtr msg, rclcp
     publisher->publish(*ros_image_msg);
 }
 
+/**
+ * @brief Run the sim image repub executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
     rclcpp::init(argc, argv);

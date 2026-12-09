@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_stationary_noise.py
+# @brief Chronological stationary replay. Reports a candidate, never edits configuration.
 """Chronological stationary replay. Reports a candidate, never edits configuration."""
 import argparse
 import bisect
@@ -14,6 +16,9 @@ from nav_motion_analyze import rotation
 from navigation_motion import MotionEvidence
 
 
+## @brief Describe localization over continuous valid intervals, without claiming truth.
+# @param samples Recorded measurement samples with their original timestamps.
+# @return `result`.
 def long_term_segments(samples):
     """Describe localization over continuous valid intervals, without claiming truth.
 
@@ -48,6 +53,22 @@ def long_term_segments(samples):
     return result
 
 
+## @brief Replay physically confirmed stationary data to estimate qualified localization-noise
+#   envelopes.
+# @param capture Directory containing the recorded profile, odometry, velocity and diagnostic
+#   evidence.
+# @param stationary_confirmed Operator/data qualification that this recording represents a
+#   stationary interval.
+# @param require_stable_rl Whether recorded locomotion state must satisfy the stable-RL
+#   qualification.
+# @return Depending on the accepted/rejected branch: `dict(...)`.
+# @throws ValueError Raised with `'Physical stationary confirmation is required, not merely zero
+#   commands'`.
+# @throws ValueError Raised with `'pose contract'`.
+# @throws ValueError Raised with `'clock pair'`.
+# @throws ValueError Raised with `'invalid position'`.
+# @throws ValueError Raised with `'Recording too short after warmup'`.
+# @throws ValueError Raised with `'No usable training displacement'`.
 def replay(capture, *, stationary_confirmed=False, require_stable_rl=False):
     if not stationary_confirmed:
         raise ValueError('Physical stationary confirmation is required, not merely zero commands')

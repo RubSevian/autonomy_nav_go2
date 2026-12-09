@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for goalpoint_rviz_plugin.
 cmake_minimum_required(VERSION 3.8)
 project(goalpoint_rviz_plugin)
 

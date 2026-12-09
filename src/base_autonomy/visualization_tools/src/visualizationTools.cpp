@@ -1,3 +1,7 @@
+/**
+ * @file visualizationTools.cpp
+ * @brief Visualization tools component implementation and executable support.
+ */
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -87,6 +91,10 @@ shared_ptr<rclcpp::Publisher<std_msgs::msg::Float32>> pubTimeDurationPtr;
 FILE *metricFilePtr = NULL;
 FILE *trajFilePtr = NULL;
 
+/**
+ * @brief Handle incoming odometry data and update the component state used by its processing loop.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   systemTime = rclcpp::Time(odom->header.stamp).seconds();
@@ -151,6 +159,11 @@ void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
   pubTrajectoryPtr->publish(trajectory2);
 }
 
+/**
+ * @brief Handle incoming laser cloud data and update the component state used by its processing
+ *   loop.
+ * @param[in] laserCloudIn Laser cloud in exposing `header`.
+ */
 void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laserCloudIn)
 {
   if (!systemDelayInited) {
@@ -212,11 +225,23 @@ void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laser
   pubTravelingDisPtr->publish(travelingDisMsg);
 }
 
+/**
+ * @brief Handle incoming runtime data and update the component state used by its processing loop.
+ * @param[in] runtimeIn Runtime in value in the representation given by `const
+ *   std_msgs::msg::Float32::ConstSharedPtr runtimeIn`.
+ */
 void runtimeHandler(const std_msgs::msg::Float32::ConstSharedPtr runtimeIn)
 {
   runtime = runtimeIn->data;
 }
 
+/**
+ * @brief Run the visualization tools executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

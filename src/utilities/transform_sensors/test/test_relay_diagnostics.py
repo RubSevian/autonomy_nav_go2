@@ -1,3 +1,5 @@
+## @file test_relay_diagnostics.py
+# @brief Callback timing preserves outputs/errors and bounds diagnostic state.
 """Callback timing preserves outputs/errors and bounds diagnostic state."""
 
 import unittest
@@ -5,18 +7,26 @@ import unittest
 from transform_sensors.relay_diagnostics import RelayDiagnostics
 
 
+## @brief Provide the synthetic `__init__` interface for relay diagnostics regressions.
 class Clock:
+    ## @brief Initialize Clock with stored `wall`, `cpu`.
     def __init__(self):
         self.wall = 1_000_000_000
         self.cpu = 10
 
 
+## @brief Group the relay diagnostics regression cases and their isolated fixtures.
 class RelayDiagnosticsTest(unittest.TestCase):
+    ## @brief Verify return errors wall cpu and source discontinuity.
     def test_return_errors_wall_cpu_and_source_discontinuity(self):
         clock = Clock()
         diag = RelayDiagnostics(.5, mono=lambda: clock.wall, cpu=lambda: clock.cpu)
         message = object()
 
+        ## @brief Advance independent fake wall/CPU work durations and preserve the original
+        #   callback return value.
+        # @param value Value supplied to `self.assertIs`.
+        # @return `message`.
         def work(value):
             self.assertIs(value, message)
             clock.wall += 200_000_000
@@ -40,6 +50,11 @@ class RelayDiagnosticsTest(unittest.TestCase):
         self.assertEqual(result['source_repeats'], 1)
         self.assertEqual(result['source_gap_max_ns'], 10)
 
+        ## @brief Raise the original callback failure used to verify diagnostic exception
+        #   propagation.
+        # @param _ Unused compatibility argument accepted to match the existing callback, adapter
+        #   or regression-fixture signature.
+        # @throws RuntimeError Raised with `'original failure'`.
         def fail(_):
             raise RuntimeError('original failure')
 
@@ -47,6 +62,7 @@ class RelayDiagnosticsTest(unittest.TestCase):
             diag.wrap('cloud', fail)(message, None)
         self.assertEqual(diag.streams['cloud']['errors'], 1)
 
+    ## @brief Verify snapshot is cached and old result does not change.
     def test_snapshot_is_cached_and_old_result_does_not_change(self):
         clock = Clock()
         diag = RelayDiagnostics(1., mono=lambda: clock.wall, cpu=lambda: clock.cpu)
@@ -61,6 +77,7 @@ class RelayDiagnosticsTest(unittest.TestCase):
         self.assertEqual(after['streams']['imu']['count'], 2)
         self.assertEqual(after['streams']['imu']['interval_count'], 1)
 
+    ## @brief Verify retention stays bounded across long run and long gap.
     def test_retention_stays_bounded_across_long_run_and_long_gap(self):
         clock = Clock()
         diag = RelayDiagnostics(1., mono=lambda: clock.wall, cpu=lambda: clock.cpu)

@@ -1,3 +1,5 @@
+## @file test_pep257.py
+# @brief Exercise offline regressions for pep257.
 # Copyright 2015 Open Source Robotics Foundation, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +18,7 @@ from ament_pep257.main import main
 import pytest
 
 
+## @brief Verify pep257.
 @pytest.mark.linter
 @pytest.mark.pep257
 def test_pep257():

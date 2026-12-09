@@ -1,3 +1,7 @@
+/**
+ * @file graph_msger.cpp
+ * @brief Graph msger component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -10,6 +14,11 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] params Params value in the representation given by `const GraphMsgerParams& params`.
+ */
 void GraphMsger::Init(const rclcpp::Node::SharedPtr nh, const GraphMsgerParams& params) {
     nh_ = nh;
     gm_params_ = params;
@@ -22,6 +31,11 @@ void GraphMsger::Init(const rclcpp::Node::SharedPtr nh, const GraphMsgerParams& 
     kdtree_graph_cloud_->setSortedResults(false);
 }
 
+/**
+ * @brief Encode graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ * @param[in,out] graphOut Graph out exposing `nodes`, `header`.
+ */
 void GraphMsger::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_msg::msg::Graph& graphOut) {
     graphOut.nodes.clear();
     const std::string frame_id = graphOut.header.frame_id;
@@ -65,6 +79,10 @@ void GraphMsger::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_msg::
     graphOut.size = graphOut.nodes.size();
 }
 
+/**
+ * @brief Update global graph.
+ * @param[in] graph Graph node used as graph in the connectivity or route calculation.
+ */
 void GraphMsger::UpdateGlobalGraph(const NodePtrStack& graph) {
     global_graph_ = graph;
     // Update Graph Node KdTree
@@ -85,6 +103,10 @@ void GraphMsger::UpdateGlobalGraph(const NodePtrStack& graph) {
     this->PublishGlobalGraph(global_graph_);
 }
 
+/**
+ * @brief Publish global graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ */
 void GraphMsger::PublishGlobalGraph(const NodePtrStack& graphIn) {
     auto graph_msg = std::make_shared<visibility_graph_msg::msg::Graph>();
     graph_msg->header.frame_id = gm_params_.frame_id;
@@ -93,6 +115,11 @@ void GraphMsger::PublishGlobalGraph(const NodePtrStack& graphIn) {
     graph_pub_->publish(*graph_msg);
 }
 
+/**
+ * @brief Handle incoming graph data and update the component state used by its processing loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void GraphMsger::GraphCallBack(const visibility_graph_msg::msg::Graph::SharedPtr msg) {
     if (msg->nodes.empty()) return;
     NodePtrStack decoded_nodes;
@@ -150,6 +177,12 @@ void GraphMsger::GraphCallBack(const visibility_graph_msg::msg::Graph::SharedPtr
     }
 }
 
+/**
+ * @brief Find an eligible navigation node within the supplied spatial radius.
+ * @param[in] p P geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] radius Radius value in the representation given by `const float radius`.
+ * @return The `NavNodePtr` result computed from the accepted input values.
+ */
 NavNodePtr GraphMsger::NearestNodePtrOnGraph(const Point3D p, const float radius) {
     if (global_graph_.empty()) return NULL;
     // Find the nearest node in graph
@@ -166,6 +199,13 @@ NavNodePtr GraphMsger::NearestNodePtrOnGraph(const Point3D p, const float radius
     return NULL;
 }
 
+/**
+ * @brief Create decoded nav node.
+ * @param[in] vnode Vnode exposing `position`, `is_covered`, `is_frontier`, `is_navpoint`,
+ *   `is_boundary`.
+ * @param[in,out] node_ptr Node ptr exposing `is_active`, `is_covered`, `is_frontier`,
+ *   `is_finalized`, `pos_filter_vec`.
+ */
 void GraphMsger::CreateDecodedNavNode(const visibility_graph_msg::msg::Node& vnode, NavNodePtr& node_ptr) {
     const Point3D p = Point3D(vnode.position.x, vnode.position.y, vnode.position.z);
     const bool is_covered  = vnode.is_covered  == 0 ? false : true;
@@ -191,6 +231,17 @@ void GraphMsger::CreateDecodedNavNode(const visibility_graph_msg::msg::Node& vno
     node_ptr->surf_dirs_vec = surf_queue;
 }
 
+/**
+ * @brief Extract connect idxs.
+ * @param[in] node ROS node or graph node addressed by this operation; the declared type determines
+ *   which.
+ * @param[in,out] connect_idxs Connect idxs value in the representation given by `IdxStack&
+ *   connect_idxs`.
+ * @param[in,out] poly_idxs Poly idxs value in the representation given by `IdxStack& poly_idxs`.
+ * @param[in,out] contour_idxs Contour idxs value in the representation given by `IdxStack&
+ *   contour_idxs`.
+ * @param[in,out] traj_idxs Traj idxs value in the representation given by `IdxStack& traj_idxs`.
+ */
 void GraphMsger::ExtractConnectIdxs(const visibility_graph_msg::msg::Node& node,
                                     IdxStack& connect_idxs,
                                     IdxStack& poly_idxs,

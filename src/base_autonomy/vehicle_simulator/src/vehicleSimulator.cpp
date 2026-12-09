@@ -1,3 +1,7 @@
+/**
+ * @file vehicleSimulator.cpp
+ * @brief Vehicle simulator component implementation and executable support.
+ */
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -84,6 +88,12 @@ float terrainPitch = 0;
 
 pcl::VoxelGrid<pcl::PointXYZI> terrainDwzFilter;
 
+/**
+ * @brief Handle incoming terrain cloud data and update the component state used by its processing
+ *   loop.
+ * @param[in] terrainCloud2 Terrain cloud2 geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr terrainCloud2)
 {
   if (!adjustZ && !adjustIncl)
@@ -200,6 +210,10 @@ void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr ter
   }
 }
 
+/**
+ * @brief Handle incoming speed data and update the component state used by its processing loop.
+ * @param[in] speedIn Speed in exposing `twist`.
+ */
 void speedHandler(const geometry_msgs::msg::TwistStamped::ConstSharedPtr speedIn)
 {
   vehicleFwdSpeed = speedIn->twist.linear.x;
@@ -207,6 +221,13 @@ void speedHandler(const geometry_msgs::msg::TwistStamped::ConstSharedPtr speedIn
   vehicleYawRate = speedIn->twist.angular.z;
 }
 
+/**
+ * @brief Initialize this executable and run the tf2_ros component with its configured interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

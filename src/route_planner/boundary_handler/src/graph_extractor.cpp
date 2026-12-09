@@ -1,3 +1,7 @@
+/**
+ * @file graph_extractor.cpp
+ * @brief Graph extractor component implementation and executable support.
+ */
 /*
  * Boundary Graph Extractor
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -12,6 +16,9 @@
 /***************************************************************************************/
 
 
+/**
+ * @brief ************************************************************************************.
+ */
 GraphExtractor::GraphExtractor() 
 {
     /* initialize node */
@@ -23,6 +30,9 @@ GraphExtractor::GraphExtractor()
     RCLCPP_INFO(nh_->get_logger(), "Graph Extractor Initialized");
 }
 
+/**
+ * @brief Initialize configured component state and its middleware or geometry dependencies.
+ */
 void GraphExtractor::Init() {
     /* initialize publisher */
     graph_viz_pub_ = nh_->create_publisher<visualization_msgs::msg::MarkerArray>("/graph_decoder_viz",5);
@@ -38,6 +48,9 @@ void GraphExtractor::Init() {
 }
 
 
+/**
+ * @brief Load parmas.
+ */
 void GraphExtractor::LoadParmas() {
     // Declare parameters if they haven't been declared yet
     nh_->declare_parameter("world_frame", "map");
@@ -65,6 +78,14 @@ void GraphExtractor::LoadParmas() {
 }
 
 
+/**
+ * @brief Replace the configured marker.
+ * @param[in] color Color value in the representation given by `const VizColor& color`.
+ * @param[in] ns Ns text used by this operation.
+ * @param[in] scale Scale exposing `x`, `y`, `z`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `header`, `id`, `ns`, `action`, `scale`.
+ */
 void GraphExtractor::SetMarker(const VizColor& color, 
                              const std::string& ns,
                              const float scale,
@@ -87,6 +108,12 @@ void GraphExtractor::SetMarker(const VizColor& color,
     this->SetColor(color, alpha, scan_marker);
 }
 
+/**
+ * @brief Replace the configured color.
+ * @param[in] color Color value checked against `VizColor`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `color`.
+ */
 void GraphExtractor::SetColor(const VizColor& color, 
                             const float alpha, 
                             Marker& scan_marker)
@@ -126,6 +153,9 @@ void GraphExtractor::SetColor(const VizColor& color,
     scan_marker.color = c;
 }
 
+/**
+ * @brief Run the owned processing loop until its configured completion or stop condition.
+ */
 void GraphExtractor::Run() {
     /* Main Running Function */
     RCLCPP_INFO(nh_->get_logger(), "Start reading boundary file ...");
@@ -137,12 +167,20 @@ void GraphExtractor::Run() {
     RCLCPP_INFO(nh_->get_logger(), "V-Graph saved, process terminated.");
 }
 
+/**
+ * @brief Execute one iteration of the component processing loop.
+ */
 void GraphExtractor::Loop() {
     this->VisualizeGraph(extracted_graph_);
     this->VisualizeFreePoint(free_p_);
 }
 
 
+/**
+ * @brief Construct a visibility graph from the supplied obstacle polygons.
+ * @param[in] polysIn Polys in value in the representation given by `const PolygonStack& polysIn`.
+ * @param[in,out] graphOut Graph node used as graph out in the connectivity or route calculation.
+ */
 void GraphExtractor::ConstructVGraph(const PolygonStack& polysIn, NodePtrStack& graphOut) {
     graphOut.clear();
     if (polysIn.empty()) return;
@@ -183,6 +221,12 @@ void GraphExtractor::ConstructVGraph(const PolygonStack& polysIn, NodePtrStack& 
     }
 }
 
+/**
+ * @brief Check whether valid connect holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `contour_idxs`, `position`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `position`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphExtractor::IsValidConnect(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     if (node_ptr1 == node_ptr2) return false;
     if (this->IsTypeInStack(node_ptr2->id, node_ptr1->contour_idxs)) return true;
@@ -194,6 +238,12 @@ bool GraphExtractor::IsValidConnect(const NavNodePtr& node_ptr1, const NavNodePt
     return false;
 }
 
+/**
+ * @brief Check whether nav nodes connect free polygon holds for the supplied state.
+ * @param[in] node_ptr1 Graph node used as node ptr1 in the connectivity or route calculation.
+ * @param[in] node_ptr2 Graph node used as node ptr2 in the connectivity or route calculation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphExtractor::IsNavNodesConnectFreePolygon(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
 
     const PointPair edge = this->ReprojectEdge(node_ptr1, node_ptr2, 0.05f);
@@ -209,6 +259,13 @@ bool GraphExtractor::IsNavNodesConnectFreePolygon(const NavNodePtr& node_ptr1, c
     return true;
 }
 
+/**
+ * @brief Reproject edge.
+ * @param[in] node_ptr1 Node ptr1 exposing `free_direct`, `position`, `surf_dirs`.
+ * @param[in] node_ptr2 Node ptr2 exposing `free_direct`, `position`, `surf_dirs`.
+ * @param[in] dist Dist value in the representation given by `const float& dist`.
+ * @return Current `edgeOut` value.
+ */
 PointPair GraphExtractor::ReprojectEdge(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2, const float& dist) {
     PointPair edgeOut;
     bool is_wall_UNUSE;
@@ -225,6 +282,12 @@ PointPair GraphExtractor::ReprojectEdge(const NavNodePtr& node_ptr1, const NavNo
     return edgeOut;
 }
 
+/**
+ * @brief Check whether edge collide segment holds for the supplied state.
+ * @param[in] line Line exposing `first`, `second`.
+ * @param[in] edge Edge exposing `first`, `second`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphExtractor::IsEdgeCollideSegment(const PointPair& line, const PointPair& edge) {
     const cv::Point2f start_p(line.first.x, line.first.y);
     const cv::Point2f end_p(line.second.x, line.second.y);
@@ -236,6 +299,12 @@ bool GraphExtractor::IsEdgeCollideSegment(const PointPair& line, const PointPair
     return false;
 }
 
+/**
+ * @brief Check whether in direct constraint holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `free_direct`, `position`, `surf_dirs`.
+ * @param[in] node_ptr2 Node ptr2 exposing `position`, `free_direct`, `surf_dirs`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphExtractor::IsInDirectConstraint(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     // check node1 -> node2
     if (node_ptr1->free_direct != NodeFreeDirect::PILLAR) {
@@ -254,6 +323,12 @@ bool GraphExtractor::IsInDirectConstraint(const NavNodePtr& node_ptr1, const Nav
     return true;
 }
 
+/**
+ * @brief Check whether out reduced dirs holds for the supplied state.
+ * @param[in] diff_p Diff p exposing `normalize_flat`.
+ * @param[in] surf_dirs Surf dirs exposing `second`, `first`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphExtractor::IsOutReducedDirs(const Point3D& diff_p, const PointPair& surf_dirs) {
     const Point3D norm_dir = diff_p.normalize_flat();
     Point3D temp_opposite_dir;
@@ -274,6 +349,11 @@ bool GraphExtractor::IsOutReducedDirs(const Point3D& diff_p, const PointPair& su
     return false;
 }
 
+/**
+ * @brief Analyze convexity.
+ * @param[in] node_ptr Node ptr exposing `surf_dirs`, `free_direct`, `position`.
+ * @param[in] poly_ptr Poly ptr exposing `vertices`.
+ */
 void GraphExtractor::AnalysisConvexity(const NavNodePtr& node_ptr, const PolygonPtr& poly_ptr) {
     bool is_wall = false;
     const Point3D topo_dir = this->SurfTopoDirect(node_ptr->surf_dirs, is_wall);
@@ -290,6 +370,12 @@ void GraphExtractor::AnalysisConvexity(const NavNodePtr& node_ptr, const Polygon
 }
 
 
+/**
+ * @brief Create nav node.
+ * @param[in] p P geometry in the coordinate system of the other supplied geometry values.
+ * @param[in,out] node_ptr Node ptr exposing `position`, `id`, `free_direct`, `is_covered`,
+ *   `is_frontier`.
+ */
 void GraphExtractor::CreateNavNode(const Point3D& p, NavNodePtr& node_ptr) {
     node_ptr = std::make_shared<NavNode>();
     node_ptr->position = p;
@@ -308,6 +394,11 @@ void GraphExtractor::CreateNavNode(const Point3D& p, NavNodePtr& node_ptr) {
 
 }
 
+/**
+ * @brief Encode graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ * @param[in,out] graphOut Graph out exposing `nodes`, `header`.
+ */
 void GraphExtractor::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_msg::msg::Graph& graphOut) {
     graphOut.nodes.clear();
     const std::string frame_id = graphOut.header.frame_id;
@@ -345,6 +436,12 @@ void GraphExtractor::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_m
     graphOut.size = graphOut.nodes.size();
 }
 
+/**
+ * @brief Read boundary file.
+ * @param[in] bd_cloud Bd cloud geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param polysOut Polys out value in the representation given by `PolygonStack& polysOut`.
+ */
 void GraphExtractor::ReadBoundaryFile(const PointCloudPtr& bd_cloud, PolygonStack& polysOut) {
     /* Modified from waypointExample.cpp from https://github.com/HongbiaoZ/autonomous_exploration_development_environment/tree/noetic/src/waypoint_example*/
     FILE* boundary_file = fopen(ge_params_.bd_file_path.c_str(), "r");
@@ -394,6 +491,10 @@ void GraphExtractor::ReadBoundaryFile(const PointCloudPtr& bd_cloud, PolygonStac
     fclose(boundary_file);
 }
 
+/**
+ * @brief Read traj file.
+ * @param free_p Free p exposing `x`, `y`, `z`.
+ */
 void GraphExtractor::ReadTrajFile(Point3D& free_p) {
     FILE* traj_file = fopen(ge_params_.traj_file_path.c_str(), "r");
     if (traj_file == NULL) {
@@ -411,6 +512,11 @@ void GraphExtractor::ReadTrajFile(Point3D& free_p) {
     fclose(traj_file);
 }
 
+/**
+ * @brief Filter poly boundary.
+ * @param[in] bd_cloud Bd cloud exposing `points`.
+ * @param[in,out] polysOut Polys out value in the representation given by `PolygonStack& polysOut`.
+ */
 void GraphExtractor::FilterPolyBoundary(const PointCloudPtr& bd_cloud, PolygonStack& polysOut) {
     polysOut.clear();
     if (bd_cloud->empty()) return;
@@ -438,6 +544,10 @@ void GraphExtractor::FilterPolyBoundary(const PointCloudPtr& bd_cloud, PolygonSt
     }
 }
 
+/**
+ * @brief Save v graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ */
 void GraphExtractor::SaveVGraph(const NodePtrStack& graphIn) {
     if (graphIn.empty()) return;
     const std::string file_path = ge_params_.vgraph_path;
@@ -480,6 +590,10 @@ void GraphExtractor::SaveVGraph(const NodePtrStack& graphIn) {
     graph_file.close();
 }
 
+/**
+ * @brief Visualize free point.
+ * @param[in] free_p Free p exposing `x`, `y`, `z`.
+ */
 void GraphExtractor::VisualizeFreePoint(const Point3D& free_p) {
     Marker node_marker;
     node_marker.type = Marker::SPHERE;
@@ -491,6 +605,10 @@ void GraphExtractor::VisualizeFreePoint(const Point3D& free_p) {
     viz_node_pub_->publish(node_marker);
 }
 
+/**
+ * @brief Visualize graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ */
 void GraphExtractor::VisualizeGraph(const NodePtrStack& graphIn) {
     MarkerArray graph_marker_array;
     Marker nav_node_marker, covered_node_marker, internav_node_marker, frontier_node_marker, edge_marker, poly_edge_marker, 
@@ -611,6 +729,14 @@ void GraphExtractor::VisualizeGraph(const NodePtrStack& graphIn) {
     graph_viz_pub_->publish(graph_marker_array);
 }
 
+/**
+ * @brief Initialize this executable and run the GraphExtractor component with its configured
+ *   interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv){
     rclcpp::init(argc, argv);
     

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_near_goal_regression.py
+# @brief Actual localPlanner/follower, ideal planar plant; isolated ROS, no robot APIs.
 """Actual localPlanner/follower, ideal planar plant; isolated ROS, no robot APIs.
 
 Exercises waypoint approach with the installed binaries. FAR completion is NOT
@@ -32,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from navigation_profile import load_profile, component_parameters
 
 
+## @brief Replay near-goal motion through real planner/follower processes and verify the configured
+#   arrival behavior.
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--goal-x',type=float,default=.506567)
@@ -56,10 +60,14 @@ def main():
     goal_pub=node.create_publisher(PointStamped,'/way_point',10)
     active_pub=node.create_publisher(Bool,'/navigation_active',activeq)
     command=[0.,0.,0.];command_time=0.;diagnostics={};trace=[]
+    ## @brief Retain the latest commanded planar velocity and its host-monotonic receipt time.
+    # @param msg Object exposing `twist` used by this operation.
     def on_command(msg):
         nonlocal command_time
         command[:]=[msg.twist.linear.x,msg.twist.linear.y,msg.twist.angular.z]
         command_time=time.monotonic()
+    ## @brief Index the latest follower diagnostic key/value fields by status name.
+    # @param msg Object exposing `status` used by this operation.
     def on_status(msg):
         for s in msg.status:diagnostics[s.name]={v.key:v.value for v in s.values}
     node.create_subscription(TwistStamped,'/navigation/cmd_vel',on_command,10)

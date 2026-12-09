@@ -1,3 +1,7 @@
+/**
+ * @file graph_planner.cpp
+ * @brief Graph planner component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -15,6 +19,11 @@ const char OBS_BIT  = char(1); // 0001
 const char FREE_BIT = char(2); // 0010
 
 
+/**
+ * @brief 0010.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] params Params value in the representation given by `const GraphPlannerParams& params`.
+ */
 void GraphPlanner::Init(const rclcpp::Node::SharedPtr nh, const GraphPlannerParams& params) {
     nh_ = nh;
     gp_params_ = params;
@@ -30,6 +39,12 @@ void GraphPlanner::Init(const rclcpp::Node::SharedPtr nh, const GraphPlannerPara
     free_terrain_grid_ = std::make_unique<grid_ns::Grid<char>>(grid_size, INIT_BIT, grid_origin, grid_resolution, 3);
 }
 
+/**
+ * @brief Update graph traverability.
+ * @param[in] odom_node_ptr Graph node used as odom node ptr in the connectivity or route
+ *   calculation.
+ * @param[in] goal_ptr Graph node used as goal ptr in the connectivity or route calculation.
+ */
 void GraphPlanner::UpdateGraphTraverability(const NavNodePtr& odom_node_ptr, const NavNodePtr& goal_ptr) 
 {
     if (odom_node_ptr == NULL || current_graph_.empty()) {
@@ -105,6 +120,10 @@ void GraphPlanner::UpdateGraphTraverability(const NavNodePtr& odom_node_ptr, con
     }
 }
 
+/**
+ * @brief Update goal nav node connects.
+ * @param[in] goal_ptr Goal ptr exposing `edge_votes`.
+ */
 void GraphPlanner::UpdateGoalNavNodeConnects(const NavNodePtr& goal_ptr)
 {
     if (goal_ptr == NULL || is_use_internav_goal_) return;
@@ -127,6 +146,12 @@ void GraphPlanner::UpdateGoalNavNodeConnects(const NavNodePtr& goal_ptr)
     }
 }
 
+/**
+ * @brief Check whether valid connect to goal holds for the supplied state.
+ * @param[in] node_ptr Node ptr exposing `is_traversable`, `is_block_to_goal`, `position`.
+ * @param[in] goal_node_ptr Goal node ptr exposing `position`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphPlanner::IsValidConnectToGoal(const NavNodePtr& node_ptr, const NavNodePtr& goal_node_ptr) {
     if (node_ptr->is_traversable && (!node_ptr->is_block_to_goal || IsResetBlockStatus(node_ptr, goal_node_ptr))) {
         const Point3D diff_p = goal_node_ptr->position - node_ptr->position;
@@ -139,6 +164,20 @@ bool GraphPlanner::IsValidConnectToGoal(const NavNodePtr& node_ptr, const NavNod
     return false;
 }
 
+/**
+ * @brief Search for a route to the supplied goal under the current arrival and traversal state.
+ * @param[in] goal_ptr Goal ptr exposing `position`, `is_free_traversable`.
+ * @param[in] arrival Arrival value checked against `FARGoalArrival`.
+ * @param[in,out] global_path Global path exposing `assign`.
+ * @param[in,out] _nav_node_ptr Graph node used as nav node ptr in the connectivity or route
+ *   calculation.
+ * @param[in,out] _goal_p Goal p geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in,out] _is_fail Whether is fail is selected for this operation.
+ * @param[in,out] _is_succeed Whether is succeed is selected for this operation.
+ * @param[in,out] _is_free_nav Whether is free nav is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphPlanner::PathToGoal(const NavNodePtr& goal_ptr,
                               FARGoalArrival::State arrival,
                               NodePtrStack& global_path,
@@ -209,6 +248,14 @@ bool GraphPlanner::PathToGoal(const NavNodePtr& goal_ptr,
     return true;
 }
 
+/**
+ * @brief Follow parent links to reconstruct an ordered route to the selected goal.
+ * @param[in] goal_node_ptr Graph node used as goal node ptr in the connectivity or route
+ *   calculation.
+ * @param[in] is_free_nav Whether is free nav is selected for this operation.
+ * @param[in,out] global_path Global path exposing `assign`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphPlanner::ReconstructPath(const NavNodePtr& goal_node_ptr,
                                    const bool& is_free_nav,
                                    NodePtrStack& global_path)
@@ -226,6 +273,11 @@ bool GraphPlanner::ReconstructPath(const NavNodePtr& goal_node_ptr,
     return true;
 }
 
+/**
+ * @brief Select the next actionable waypoint from the validated global route.
+ * @param[in] global_path Graph node used as global path in the connectivity or route calculation.
+ * @return The `NavNodePtr` result computed from the accepted input values.
+ */
 NavNodePtr GraphPlanner::NextNavWaypointFromPath(const NodePtrStack& global_path, const NavNodePtr) {
     const auto validation = FARPathValidation::ValidateRoute(global_path);
     if (!validation.ok() || odom_node_ptr_ == NULL) {
@@ -244,6 +296,10 @@ NavNodePtr GraphPlanner::NextNavWaypointFromPath(const NodePtrStack& global_path
     return nav_point_ptr;
 }
 
+/**
+ * @brief Update goal.
+ * @param[in] goal Goal geometry in the coordinate system of the other supplied geometry values.
+ */
 void GraphPlanner::UpdateGoal(const Point3D& goal) {
     this->GoalReset();
     is_use_internav_goal_ = false;
@@ -281,6 +337,13 @@ void GraphPlanner::UpdateGoal(const Point3D& goal) {
     this->ResetFreeTerrainGridOrigin(goal_node_ptr_->position);
 }
 
+/**
+ * @brief Re-evaluate goal position.
+ * @param[in] goal_ptr Goal ptr exposing `position`.
+ * @param[in] start_ptr Start ptr exposing `position`.
+ * @param[in] is_adjust_height Whether is adjust height is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool GraphPlanner::ReEvaluateGoalPosition(const NavNodePtr& goal_ptr,
                                           const NavNodePtr& start_ptr,
                                           const bool& is_adjust_height)
@@ -356,6 +419,12 @@ bool GraphPlanner::ReEvaluateGoalPosition(const NavNodePtr& goal_ptr,
     return true;
 }
 
+/**
+ * @brief Handle incoming attempt status data and update the component state used by its processing
+ *   loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void GraphPlanner::AttemptStatusCallBack(const std_msgs::msg::Bool::SharedPtr msg) {
     if (command_is_free_nav_ && msg->data) { // current goal is not attemptable
         if (FARUtil::IsDebug) RCLCPP_WARN(nh_->get_logger(), "GP: switch to attemptable planning mode.");
@@ -369,6 +438,12 @@ void GraphPlanner::AttemptStatusCallBack(const std_msgs::msg::Bool::SharedPtr ms
     }
 }
 
+/**
+ * @brief Update free terrain grid.
+ * @param[in] center Center exposing `z`.
+ * @param[in] obsCloudIn Obs cloud in exposing `points`.
+ * @param[in] freeCloudIn Free cloud in exposing `points`.
+ */
 void GraphPlanner::UpdateFreeTerrainGrid(const Point3D& center,
                                          const PointCloudPtr& obsCloudIn, 
                                          const PointCloudPtr& freeCloudIn) 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file narrow_ros_smoke.py
+# @brief Isolated localPlanner/pathFollower contract smoke test; no FAR or MuJoCo claim.
 """Isolated localPlanner/pathFollower contract smoke test; no FAR or MuJoCo claim."""
 import argparse
 import json
@@ -24,7 +26,12 @@ from std_msgs.msg import Bool
 from visibility_graph_msg.msg import LocalPathConstraint
 
 
+## @brief Provide the synthetic `__init__`, `constraint_cb`, `path_cb`, `cmd_cb`, `local_cb`,
+#   `follower_cb` interface for narrow ros smoke regressions.
 class Probe(Node):
+    ## @brief Initialize Probe with stored `gap`, `open_space`, `active_qos`, `odom_pub`.
+    # @param gap Deliberate path/measurement gap configured by this regression fixture.
+    # @param open_space Whether the synthetic local-planner scene contains an unobstructed passage.
     def __init__(self, gap, open_space):
         super().__init__('narrow_contract_probe')
         self.gap = gap
@@ -54,17 +61,29 @@ class Probe(Node):
         self.create_subscription(DiagnosticArray, '/path_follower/status', self.follower_cb,
                                  self.active_qos)
 
+    ## @brief Record constraint revision, alignment requirement and original header for the smoke
+    #   report.
+    # @param msg Object exposing `path_revision`, `requires_alignment`, `header` used by this
+    #   operation.
     def constraint_cb(self, msg):
         self.constraints.append((msg.path_revision, msg.requires_alignment,
                                  msg.header.stamp.sec, msg.header.stamp.nanosec))
 
+    ## @brief Record the size of each published local path.
+    # @param msg Object exposing `poses` used by this operation.
     def path_cb(self, msg):
         self.path_sizes.append(len(msg.poses))
 
+    ## @brief Track maximum observed forward and absolute lateral command components.
+    # @param msg Object exposing `twist` used by this operation.
+    # @details Updates stored `max_vx`, `max_vy`.
     def cmd_cb(self, msg):
         self.max_vx = max(self.max_vx, msg.twist.linear.x)
         self.max_vy = max(self.max_vy, abs(msg.twist.linear.y))
 
+    ## @brief Collect finite planner timing, candidate counters and latest selection diagnostics.
+    # @param msg Object exposing `status` used by this operation.
+    # @details Updates stored `local_recovered`.
     def local_cb(self, msg):
         for status in msg.status:
             if status.name != 'local_planner':
@@ -95,6 +114,8 @@ class Probe(Node):
                         'published_path_size', 'selected_group_id'):
                 if key in values:
                     self.selection[key] = values[key]
+    ## @brief Collect narrow-passage states, event counters and maximum yaw-error diagnostics.
+    # @param msg Object exposing `status` used by this operation.
     def follower_cb(self, msg):
         for status in msg.status:
             if status.name == 'path_follower':
@@ -110,6 +131,8 @@ class Probe(Node):
                         self.follower_counters.get('max_narrow_yaw_error', 0.0),
                         float(values['max_narrow_yaw_error']))
 
+    ## @brief Publish synthetic localization, configurable corridor obstacles and an active test
+    #   goal.
     def publish_inputs(self):
         stamp = self.get_clock().now().to_msg()
         odom = Odometry()
@@ -133,6 +156,9 @@ class Probe(Node):
         self.active_pub.publish(Bool(data=True))
 
 
+## @brief Summarize nonempty numeric samples with mean, indexed p95, maximum and count.
+# @param values Value supplied to `sorted`.
+# @return Mapping containing `mean`, `p95`, `max`, `samples`. Returns None on the no-value branch.
 def stats(values):
     if not values:
         return None
@@ -142,6 +168,10 @@ def stats(values):
             'max': round(data[-1], 3), 'samples': len(data)}
 
 
+## @brief Run synthetic narrow-corridor planner/follower processes and verify their observed
+#   path/command diagnostics.
+# @return Depending on the accepted/rejected branch: `2`, `0`.
+# @throws RuntimeError Raised with `'planner or follower exited unexpectedly'`.
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--enable', action='store_true')

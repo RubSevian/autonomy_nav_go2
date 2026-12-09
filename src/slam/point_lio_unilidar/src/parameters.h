@@ -1,3 +1,7 @@
+/**
+ * @file parameters.h
+ * @brief Parameters interfaces, state and value helpers.
+ */
 #pragma once
 #include <rclcpp/rclcpp.hpp>
 #include <Eigen/Eigen>
@@ -39,4 +43,9 @@ extern bool   scan_pub_en, scan_body_pub_en;
 extern shared_ptr<Preprocess> p_pre;
 extern double time_lag_imu_to_lidar;
 
+/**
+ * @brief Read parameters.
+ * @param[in] node ROS node or graph node addressed by this operation; the declared type determines
+ *   which.
+ */
 void readParameters(rclcpp::Node::SharedPtr node);

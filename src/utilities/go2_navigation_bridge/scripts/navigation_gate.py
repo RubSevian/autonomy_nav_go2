@@ -1,10 +1,32 @@
+## @file navigation_gate.py
+# @brief Velocity request gate; does not implement locomotion modes or robot commands.
 """Velocity request gate; does not implement locomotion modes or robot commands."""
 import math
 from navigation_recovery import LocalizationRecovery
 
 ZERO = (0.0, 0.0, 0.0)
 
+## @brief Hold freshness, cancellation and authority state used to admit or zero navigation output.
 class NavigationGate:
+    ## @brief Validate command/freshness limits and initialize cancellation, sensor and authority
+    #   evidence.
+    # @param mode Explicit control/calibration mode selected before the relevant operation.
+    # @param command_timeout Maximum accepted command/stop-report age in seconds.
+    # @param sensor_timeout Maximum accepted sensor/status age in seconds.
+    # @param limits Positive absolute (vx, vy, wz) request limits in metres/second, metres/second
+    #   and radians/second.
+    # @param clock_required Whether a fresh valid sensor-clock alignment report is required for
+    #   motion.
+    # @param recovery_samples Optional number of consecutive fresh original localization samples
+    #   required after recovery.
+    # @param tf_timeout Maximum accepted paired-localization age in seconds; None uses the sensor
+    #   timeout.
+    # @param max_linear_speed Positive planar linear-speed norm limit in metres per second.
+    # @throws ValueError Raised with `'mode must be stack or command_test'`.
+    # @throws ValueError Raised with `'Timeouts must be finite and positive'`.
+    # @throws ValueError Raised with `'Configured limits must be finite and positive'`.
+    # @throws ValueError Raised with `'Configured linear speed must be finite and positive'`.
+    # @throws ValueError Raised with `'invalid TF timeout'`.
     def __init__(self, mode='stack', command_timeout=.25, sensor_timeout=.5, limits=None, clock_required=False, recovery_samples=None, tf_timeout=None, max_linear_speed=None):
         if mode not in ('stack', 'command_test'):
             raise ValueError('mode must be stack or command_test')
@@ -43,16 +65,32 @@ class NavigationGate:
         self.recovery=LocalizationRecovery(recovery_samples) if recovery_samples is not None else None
         self.localization_was_ready=False;self.goal_invalidated=False
 
+    ## @brief Evaluate a nonnegative source age against an explicit timeout.
+    # @param now Current host-monotonic time in seconds.
+    # @param stamp Original host-monotonic evidence time in seconds, or None if unavailable.
+    # @param ttl Maximum accepted age of the producer evidence in seconds.
+    # @return Boolean result of `stamp is not None and 0 <= now - stamp <= ttl`.
     @staticmethod
     def fresh(now, stamp, ttl):
         return stamp is not None and 0 <= now - stamp <= ttl
 
+    ## @brief Record a health input using its original measured age.
+    # @param name Stable identifier used in configuration lookup or diagnostics.
+    # @param valid Whether the supplied original evidence passed its producer validation.
+    # @param now Current host-monotonic time in seconds.
+    # @param header_age Age of the original request/sample header in seconds.
     def observe(self, name, valid, now, header_age=0.):
         valid = valid and math.isfinite(header_age) and header_age >= 0
         self.health[name] = now - header_age if valid else None
         if not valid:
             self.clear_request()
 
+    ## @brief Record the validity of the common clock map and its original status age.
+    # @param state Current measured/status snapshot supplied by the owning component.
+    # @param valid Whether the supplied original evidence passed its producer validation.
+    # @param now Current host-monotonic time in seconds.
+    # @param header_age Age of the original request/sample header in seconds.
+    # @details Updates stored `clock_valid`, `clock_received`, `clock_seen_locked`, `clock_failed`.
     def observe_alignment(self, state, valid, now, header_age=0.):
         valid = valid and state == 'LOCKED' and math.isfinite(header_age) and 0 <= header_age <= self.sensor_timeout
         self.clock_valid = bool(valid)
@@ -63,6 +101,11 @@ class NavigationGate:
             self.clock_failed = True
             self.cancel()  # immutable session failure, resume() cannot rearm it
 
+    ## @brief Require the configured clock-alignment evidence to remain fresh and valid.
+    # @param now Current host-monotonic time in seconds.
+    # @return Depending on the accepted/rejected branch: `True`, `not self.clock_failed and
+    #   self.clock_valid and self.fresh(now, self.clock_received, self.sensor_timeout)`.
+    # @details Updates stored `clock_failed`.
     def clock_ready(self, now):
         if not self.clock_required:
             return True
@@ -71,6 +114,10 @@ class NavigationGate:
             self.cancel()
         return not self.clock_failed and self.clock_valid and self.fresh(now, self.clock_received, self.sensor_timeout)
 
+    ## @brief Combine clock, sensor and paired-localization readiness checks.
+    # @param now Current host-monotonic time in seconds.
+    # @return Depending on the accepted/rejected branch: `False`, `ready`.
+    # @details Updates stored `goal_invalidated`, `goal_received`, `localization_was_ready`.
     def localization_ready(self, now):
         healthy=self.clock_ready(now) and (self.mode == 'command_test' or all(
             self.fresh(now, self.health.get(name), self.tf_timeout if name in ('tf','odom') else self.sensor_timeout)
@@ -84,48 +131,75 @@ class NavigationGate:
         if ready:self.localization_was_ready=True
         return ready
 
+    ## @brief Feed one original paired-localization stamp into recovery qualification.
+    # @param stamp_ns Timestamp/duration in nanoseconds; preserve the clock domain of the
+    #   associated source/deadline.
+    # @param valid Whether the supplied original evidence passed its producer validation.
+    # @return Depending on the accepted/rejected branch: `self.recovery.observe(...)`, `valid`.
     def observe_pair(self, stamp_ns, valid):
         if self.recovery:return self.recovery.observe(stamp_ns,valid)
         return valid
 
+    ## @brief Mark a newly admitted goal while resetting its command relationship.
+    # @details Updates stored `goal_received`.
     def goal(self):
         self.goal_received = True
 
+    ## @brief Observe current planner intent with the producer timestamp.
+    # @param active Current planner/operator active-state evidence.
+    # @param now Current host-monotonic time in seconds.
+    # @details Updates stored `active`, `active_received`.
     def planner_active(self, active, now):
         self.active = bool(active)
         self.active_received = now
         if not active:
             self.clear_request()
 
+    ## @brief Observe current locomotion readiness without extending its lease.
+    # @param ready Current readiness result from the corresponding producer.
+    # @param now Current host-monotonic time in seconds.
+    # @details Updates stored `locomotion_ready`, `locomotion_received`.
     def locomotion(self, ready, now):
         self.locomotion_ready = bool(ready)
         self.locomotion_received = now
         if not ready:
             self.clear_request()
 
+    ## @brief Discard the cached velocity request without inventing a new sample.
+    # @details Updates stored `request`, `request_unscaled`, `request_scale`, `request_received`.
     def clear_request(self):
         self.request = ZERO
         self.request_unscaled = ZERO
         self.request_scale = 1.
         self.request_received = None
 
+    ## @brief Revoke the current goal while preserving explicit cancellation semantics.
+    # @details Updates stored `goal_received`, `goal_invalidated`.
     def invalidate_goal(self):
         self.goal_received=False
         self.goal_invalidated=True
         self.health['path']=None
         self.clear_request()
 
+    ## @brief Latch operator cancellation and revoke the pending motion request.
+    # @details Updates stored `cancelled`, `goal_received`.
     def cancel(self):
         self.cancelled = True
         self.goal_received = False
         self.clear_request()
 
+    ## @brief Clear the cancellation latch and wait for new goal/request evidence.
+    # @details Updates stored `cancelled`, `goal_received`.
     def resume(self):
         self.cancelled = False
         self.goal_received = False
         self.health['path'] = None
         self.clear_request()  # never replay a pre-cancel command
 
+    ## @brief Evaluate every current authority, freshness and request gate before output.
+    # @param now Current host-monotonic time in seconds.
+    # @return True if qualification succeeds; False if an explicit rejection branch is reached.
+    # @details Updates stored `block_reason`.
     def enabled(self, now):
         if self.cancelled:
             self.block_reason = 'cancelled'
@@ -146,6 +220,15 @@ class NavigationGate:
             return True
         return False
 
+    ## @brief Validate a finite bounded request in the expected frame and preserve its age.
+    # @param value Requested planar (vx, vy, wz) components in metres/second, metres/second and
+    #   radians/second.
+    # @param header_age Age of the original request/sample header in seconds.
+    # @param frame Coordinate-frame identifier used to qualify the request.
+    # @param now Current host-monotonic time in seconds.
+    # @return True if qualification succeeds; False if an explicit rejection branch is reached.
+    # @details Updates stored `request_unscaled`, `request_scale`, `request`, `request_received`,
+    #   `request_header_age`.
     def accept(self, value, header_age, frame, now):
         self.clear_request()
         if not self.enabled(now) or frame != 'vehicle' or not math.isfinite(header_age) or not 0 <= header_age <= self.command_timeout:
@@ -165,6 +248,9 @@ class NavigationGate:
         self.request_header_age = header_age
         return True
 
+    ## @brief Return the current clamped request or an all-zero command when any gate blocks.
+    # @param now Current host-monotonic time in seconds.
+    # @return Depending on the accepted/rejected branch: `ZERO`, `self.request`.
     def output(self, now):
         enabled = self.enabled(now)
         if not enabled:

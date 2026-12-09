@@ -1,3 +1,5 @@
+## @file test_copyright.py
+# @brief Exercise offline regressions for copyright.
 # Copyright 2015 Open Source Robotics Foundation, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +18,7 @@ from ament_copyright.main import main
 import pytest
 
 
+## @brief Verify copyright.
 @pytest.mark.copyright
 @pytest.mark.linter
 def test_copyright():

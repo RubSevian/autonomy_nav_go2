@@ -1,3 +1,5 @@
+## @file setup.py
+# @brief Declare installation metadata for the transform sensors package.
 from setuptools import setup
 
 package_name = 'transform_sensors'

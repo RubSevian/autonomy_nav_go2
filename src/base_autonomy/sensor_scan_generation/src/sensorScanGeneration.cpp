@@ -1,3 +1,7 @@
+/**
+ * @file sensorScanGeneration.cpp
+ * @brief Sensor scan generation component implementation and executable support.
+ */
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -44,6 +48,13 @@ geometry_msgs::msg::TransformStamped transformTfGeom ;
 unique_ptr<tf2_ros::TransformBroadcaster> tfBroadcasterPointer;
 shared_ptr<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>> pubLaserCloud;
 
+/**
+ * @brief Handle incoming laser cloud and odometry data and update the component state used by its
+ *   processing loop.
+ * @param[in] odometry Odometry value in the representation given by `const
+ *   nav_msgs::msg::Odometry::ConstSharedPtr odometry`.
+ * @param[in] laserCloud2 Laser cloud2 exposing `header`.
+ */
 void laserCloudAndOdometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odometry,
                                   const sensor_msgs::msg::PointCloud2::ConstSharedPtr laserCloud2)
 {
@@ -98,6 +109,13 @@ void laserCloudAndOdometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr 
   pubLaserCloud->publish(scan_data);
 }
 
+/**
+ * @brief Initialize this executable and run the tf2_ros component with its configured interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv)
 {
   rclcpp::init(argc, argv);

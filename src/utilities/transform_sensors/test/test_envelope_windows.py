@@ -1,3 +1,5 @@
+## @file test_envelope_windows.py
+# @brief Window-boundary regressions: pure timestamp fixtures, no ROS transport.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -33,6 +35,8 @@ from test_bounded_alignment import R
 from test_bounded_alignment import S
 
 
+## @brief Construct mixed-rate events whose envelope window is opened by cloud and closed by IMU.
+# @return Result of `sorted(rows)`.
 def boundary_rows():
     rows = events(3)
     for i in range(301):
@@ -45,7 +49,9 @@ def boundary_rows():
     return sorted(rows)
 
 
+## @brief Group the envelope windows regression cases and their isolated fixtures.
 class EnvelopeWindowTests(unittest.TestCase):
+    ## @brief Verify two second dropout keeps measurement limits.
     def test_two_second_dropout_keeps_measurement_limits(self):
         clock = self.undersampled_clock()
         clock.config = replace(clock.config, sensor_dropout_s=2.0)
@@ -59,6 +65,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BoundedConfig(sensor_dropout_s=2.01)
 
+    ## @brief Verify dropout waits one second without relaxing measurement age.
     def test_dropout_waits_one_second_without_relaxing_measurement_age(self):
         clock = self.undersampled_clock()
         clock._last_arrival = {'imu': M, 'cloud': M}
@@ -68,6 +75,8 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(clock.config.max_age_s, .5)
         self.assertEqual(clock.status()['dropout_diagnostic']['streams'], ['imu', 'cloud'])
 
+    ## @brief Build a locked clock fixture whose current envelope lacks required per-stream samples.
+    # @return `clock`.
     def undersampled_clock(self):
         clock = BoundedTimeAlignment()
         for arrival, stream, source, span in events(3):
@@ -77,6 +86,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         clock._window_min = (S + 3 * NS, R - S)
         return clock
 
+    ## @brief Verify 95 imu window skips fit then recovers with sufficient window.
     def test_95_imu_window_skips_fit_then_recovers_with_sufficient_window(self):
         clock = self.undersampled_clock()
         updates = clock.model_updates
@@ -89,6 +99,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(clock.state, 'LOCKED')
         self.assertEqual(clock.consecutive_skipped_windows, 0)
 
+    ## @brief Verify two incomplete windows still latch.
     def test_two_incomplete_windows_still_latch(self):
         clock = self.undersampled_clock()
         clock._observe_envelope('cloud', S + 4 * NS, R + 4 * NS, M + 4 * NS)
@@ -97,6 +108,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(clock.failure_reason, 'insufficient_common_envelope_samples')
         self.assertTrue(clock.status()['restart_required'])
 
+    ## @brief Verify incomplete window does not allow sensor dropout.
     def test_incomplete_window_does_not_allow_sensor_dropout(self):
         clock = self.undersampled_clock()
         clock._observe_envelope('cloud', S + 4 * NS, R + 4 * NS, M + 4 * NS)
@@ -109,6 +121,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         clock.check_health(M + 6 * NS)
         self.assertEqual(clock.status()['dropout_diagnostic'], detail)
 
+    ## @brief Verify held model uncertainty is bounded even with fresh packets.
     def test_held_model_uncertainty_is_bounded_even_with_fresh_packets(self):
         clock = self.undersampled_clock()
         clock.consecutive_skipped_windows = 1
@@ -119,6 +132,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         )
         self.assertEqual(clock.failure_reason, 'held_clock_uncertainty_exceeded')
 
+    ## @brief Verify valid five cloud window keeps lock when closing stream changes.
     def test_valid_five_cloud_window_keeps_lock_when_closing_stream_changes(self):
         clock = BoundedTimeAlignment()
         for arrival, stream, source, span in boundary_rows():
@@ -130,6 +144,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(closed['closing_stream'], 'imu')
         self.assertTrue(closed['sufficient'])
 
+    ## @brief Verify one four cloud window holds previous model.
     def test_one_four_cloud_window_holds_previous_model(self):
         clock = BoundedTimeAlignment()
         for arrival, stream, source, span in boundary_rows():
@@ -145,6 +160,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(failed['required_counts'], {'cloud': 5, 'imu': 100})
         self.assertFalse(failed['sufficient'])
 
+    ## @brief Verify closing cloud cannot rescue underfilled old window.
     def test_closing_cloud_cannot_rescue_underfilled_old_window(self):
         clock = BoundedTimeAlignment()
         rows = []
@@ -167,6 +183,7 @@ class EnvelopeWindowTests(unittest.TestCase):
         self.assertEqual(failed['counts']['cloud'], 4)
         self.assertEqual(failed['closing_stream'], 'cloud')
 
+    ## @brief Verify window history is bounded.
     def test_window_history_is_bounded(self):
         clock = BoundedTimeAlignment()
         for arrival, stream, source, span in events(30):

@@ -1,3 +1,5 @@
+## @file plot_imu.py
+# @brief Render the recorded plot imu diagnostic series.
 # import matplotlib
 # matplotlib.use('Agg')
 import numpy as np

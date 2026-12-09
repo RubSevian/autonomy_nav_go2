@@ -1,3 +1,5 @@
+## @file imu_alignment.py
+# @brief IMU leveling from the stored static calibration, as one rotation for gyro and accel.
 """IMU leveling from the stored static calibration, as one rotation for gyro and accel.
 
 The calibration file stores ``mean_static_acc - [0, 0, 9.81]`` in the frame after
@@ -12,6 +14,11 @@ import math
 GRAVITY = 9.81
 
 
+## @brief Construct the minimal rotation from the measured gravity direction to positive Z without
+#   added yaw.
+# @param u Three-vector whose orientation is aligned with the positive Z axis.
+# @return Three-by-three minimal leveling rotation, identity for an already positive-Z vector, or
+#   None for the degenerate opposing-Z case.
 def _rotation_to_z(u):
     x, y, z = u
     s = math.hypot(x, y)
@@ -26,13 +33,28 @@ def _rotation_to_z(u):
             (-ky * si, kx * si, c))
 
 
+## @brief Multiply a three-vector by the supplied rotation rows.
+# @param r Three-by-three leveling rotation applied to the supplied original vector.
+# @param v Vector/command values consumed by the existing transform or publishing helper.
+# @return Tuple of three rotated vector components in the input vector's measurement units.
 def _apply(r, v):
     return tuple(r[i][0] * v[0] + r[i][1] * v[1] + r[i][2] * v[2] for i in range(3))
 
 
+## @brief Apply calibrated IMU bias removal and the configured leveling/yaw rotation.
 class GravityAlignment:
     """Rotate the tilted IMU frame so measured static gravity is +z."""
 
+    ## @brief Validate static IMU calibration and prepare leveling, yaw and gyro-bias corrections.
+    # @param calibration Validated static acceleration/gyro biases and gravity/yaw correction
+    #   settings.
+    # @param max_tilt_deg Max tilt deg in degrees.
+    # @param yaw_correction_deg Yaw correction deg in degrees.
+    # @throws ValueError Raised with `'IMU yaw correction must be finite and within [-180, 180]
+    #   degrees'`.
+    # @throws ValueError Raised with `'Static calibration acceleration is not gravity-like'`.
+    # @throws ValueError Raised with `'Calibration tilt %.1f deg exceeds %.1f deg' %
+    #   (self.tilt_deg, max_tilt_deg)`.
     def __init__(self, calibration, max_tilt_deg=30.0, *, yaw_correction_deg=0.0):
         """Derive the rotation and residual biases from the eight-value calibration."""
         if (type(yaw_correction_deg) not in (int, float)
@@ -69,11 +91,21 @@ class GravityAlignment:
         # Independent check from the yaw spin: both must describe the same vertical.
         self.spin_residual_deg = math.degrees(math.acos(max(-1.0, min(1.0, leveled_spin[2]))))
 
+    ## @brief Remove static gyro bias, then rotate into the leveled frame.
+    # @param x X coordinate in the function declared geometric frame.
+    # @param y Y coordinate in the function declared geometric frame.
+    # @param z Z coordinate in the function declared geometric frame.
+    # @return Result of `_apply(self.rotation, (x - b[0], y - b[1], z - b[2]))`.
     def gyro(self, x, y, z):
         """Remove static gyro bias, then rotate into the leveled frame."""
         b = self.gyro_bias
         return _apply(self.rotation, (x - b[0], y - b[1], z - b[2]))
 
+    ## @brief Rotate into the leveled frame; only the gravity magnitude error remains as bias.
+    # @param x X coordinate in the function declared geometric frame.
+    # @param y Y coordinate in the function declared geometric frame.
+    # @param z Z coordinate in the function declared geometric frame.
+    # @return Tuple containing `ax`, `ay`, `az - self.acc_z_bias`.
     def accel(self, x, y, z):
         """Rotate into the leveled frame; only the gravity magnitude error remains as bias."""
         ax, ay, az = _apply(self.rotation, (x, y, z))

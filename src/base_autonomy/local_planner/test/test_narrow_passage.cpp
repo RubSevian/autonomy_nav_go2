@@ -1,3 +1,7 @@
+/**
+ * @file test_narrow_passage.cpp
+ * @brief Test narrow passage assertion fixtures and regression contracts.
+ */
 #include <cmath>
 #include <vector>
 
@@ -7,6 +11,10 @@
 
 namespace lp = local_planner;
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, AlignedAndRotatedRectangle)`.
+ */
 TEST(NarrowPassage, AlignedAndRotatedRectangle) {
   const lp::NarrowFootprint physical{0.62, 0.40, 0.02, 0.02};
   EXPECT_TRUE(lp::footprintCollides({0.0, 0.0}, 0.0, {0.30, 0.0}, physical));
@@ -18,6 +26,10 @@ TEST(NarrowPassage, AlignedAndRotatedRectangle) {
   EXPECT_GT(envelope.longitudinal_margin, physical.longitudinal_margin);
 }
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, TangentAndCurvature)`.
+ */
 TEST(NarrowPassage, TangentAndCurvature) {
   const std::vector<lp::Point2D> line{{0.0, 0.0}, {0.1, 0.0}, {0.2, 0.0}};
   std::vector<double> headings;
@@ -31,6 +43,10 @@ TEST(NarrowPassage, TangentAndCurvature) {
   EXPECT_FALSE(lp::curvatureRateWithinLimit(tight, headings, 1.0));
 }
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, PhysicalWidthIndependentOfPathScale)`.
+ */
 TEST(NarrowPassage, PhysicalWidthIndependentOfPathScale) {
   const lp::NarrowFootprint physical{0.62, 0.40, 0.02, 0.02};
   const std::vector<lp::Point2D> gap66{{0.5, -0.33}, {0.5, 0.33},
@@ -53,6 +69,10 @@ TEST(NarrowPassage, PhysicalWidthIndependentOfPathScale) {
   EXPECT_NEAR(lp::turnRadius(physical), std::hypot(0.33, 0.22), 1.0e-9);
 }
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, RevisionAndStampAssociation)`.
+ */
 TEST(NarrowPassage, RevisionAndStampAssociation) {
   const lp::StampKey path{123, 456};
   const lp::StampKey same{123, 456};
@@ -62,6 +82,10 @@ TEST(NarrowPassage, RevisionAndStampAssociation) {
   EXPECT_FALSE(lp::matchingConstraint(path, same, 6, 7));
 }
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, LocksClosestHeadingAndDirection)`.
+ */
 TEST(NarrowPassage, LocksClosestHeadingAndDirection) {
   const auto forward = lp::chooseNarrowHeading(0.0, 0.20);
   EXPECT_NEAR(forward.heading, 0.0, 1.0e-9);
@@ -72,6 +96,10 @@ TEST(NarrowPassage, LocksClosestHeadingAndDirection) {
 }
 
 
+/**
+ * @brief Execute the named assertion case declared by this test macro.
+ * @details Test case: `TEST(NarrowPassage, StateTransitionsAndStaleConstraint)`.
+ */
 TEST(NarrowPassage, StateTransitionsAndStaleConstraint) {
   lp::NarrowStateMachine machine(0.10, 0.15, 0.20, 2, 0.5);
   EXPECT_EQ(machine.step(false, true, 0.0, 0.01), lp::NarrowState::NORMAL);

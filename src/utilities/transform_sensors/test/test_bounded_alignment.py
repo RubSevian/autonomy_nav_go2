@@ -1,3 +1,5 @@
+## @file test_bounded_alignment.py
+# @brief Deterministic unit stress only. No ROS, robot, CUDA or Unitree API.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -50,6 +52,13 @@ M = 1000 * NS
 RESULTS = {}
 
 
+## @brief Generate ordered IMU/cloud events with configured sensor-clock skew and optional transport
+#   jitter.
+# @param seconds Operand used in `seconds * hz`.
+# @param ppm Operand used in `S + round(t * (1 + ppm / 1000000.0) * NS)`, `t * (1 + ppm /
+#   1000000.0) * NS`.
+# @param jitter Deliberate timestamp/measurement perturbation used by the bounded-clock fixture.
+# @return `result`.
 def events(seconds, ppm=0.0, jitter=False):
     result = []
     for stream, hz, span in [('imu', 250, 0), ('cloud', 15, 64_000_000)]:
@@ -65,6 +74,12 @@ def events(seconds, ppm=0.0, jitter=False):
     return result
 
 
+## @brief Replay source/receipt clock events and check mapped order, bounded age and scan-span
+#   preservation.
+# @param clock Clock callable returning the comparison time used by this component.
+# @param rows Original measurement/status records to feed in order.
+# @param check Whether the fixture checks each intermediate clock-alignment result.
+# @return Tuple containing `accepted`, `max_span_change`.
 def feed(clock, rows, check=True):
     previous = {}
     accepted = 0
@@ -85,6 +100,8 @@ def feed(clock, rows, check=True):
     return accepted, max_span_change
 
 
+## @brief Warm a bounded clock map with synthetic events and require its locked state.
+# @return `c`.
 def locked():
     c = BoundedTimeAlignment()
     feed(c, events(3))
@@ -92,7 +109,9 @@ def locked():
     return c
 
 
+## @brief Group the bounded alignment regression cases and their isolated fixtures.
 class BoundedTests(unittest.TestCase):
+    ## @brief Verify 847ns boundary reconstructed not exact replay.
     def test_847ns_boundary_reconstructed_not_exact_replay(self):
         c = locked()
         source = S + 3 * NS + 100_000_000
@@ -118,6 +137,7 @@ class BoundedTests(unittest.TestCase):
             c.map_stamp('imu', source, R + 3 * NS + 106_000_000, M + 3 * NS + 106_000_000)
         )
 
+    ## @brief Verify persistent small future latches and never clamps.
     def test_persistent_small_future_latches_and_never_clamps(self):
         c = locked()
         for i in range(3):
@@ -128,6 +148,7 @@ class BoundedTests(unittest.TestCase):
         self.assertEqual(c.failure_reason, 'persistent_small_future')
         self.assertIsNone(c.map_stamp('imu', S + 4 * NS, R + 4 * NS, M + 4 * NS))
 
+    ## @brief Verify 20min positive negative and small drift.
     def test_20min_positive_negative_and_small_drift(self):
         for ppm in (309.0, -309.0, 21.7, 0.0):
             with self.subTest(ppm=ppm):
@@ -158,6 +179,7 @@ class BoundedTests(unittest.TestCase):
                 self.assertGreater(count, 310000)
                 self.assertLessEqual(abs(c.rate_ppb), 1000000)
 
+    ## @brief Verify large future is safe degraded not published.
     def test_large_future_is_safe_degraded_not_published(self):
         for residual in (-2001, -1_000_000, -50_000_000):
             c = locked()
@@ -166,12 +188,14 @@ class BoundedTests(unittest.TestCase):
             self.assertIsNone(c.map_stamp('imu', source, receive, M + receive - R))
             self.assertEqual(c.state, 'DEGRADED')
 
+    ## @brief Verify source reset and forward jump fault.
     def test_source_reset_and_forward_jump_fault(self):
         for source in (S - NS, S + 5 * NS):
             c = locked()
             self.assertIsNone(c.map_stamp('imu', source, R + 3 * NS, M + 3 * NS))
             self.assertEqual(c.state, 'FAULT')
 
+    ## @brief Verify host jumps and sequential clock read noise.
     def test_host_jumps_and_sequential_clock_read_noise(self):
         for jump in (-NS, NS):
             c = locked()
@@ -185,6 +209,7 @@ class BoundedTests(unittest.TestCase):
             )
         self.assertEqual(c.state, 'LOCKED')
 
+    ## @brief Verify outage restart and stale cannot become fresh.
     def test_outage_restart_and_stale_cannot_become_fresh(self):
         for gap in (1.01, 1.1, 2.0):
             c = locked()
@@ -198,6 +223,7 @@ class BoundedTests(unittest.TestCase):
         )
         self.assertNotEqual(c.state, 'LOCKED')
 
+    ## @brief Verify qos duplicates and reordering do not modify model.
     def test_qos_duplicates_and_reordering_do_not_modify_model(self):
         c = locked()
         old = c._last_source['imu']
@@ -207,6 +233,7 @@ class BoundedTests(unittest.TestCase):
         self.assertEqual(c.state, 'LOCKED')
         self.assertEqual(list(c._segments), segments)
 
+    ## @brief Verify invalid nan span and i64.
     def test_invalid_nan_span_and_i64(self):
         for source, span in [
             (0, 0),
@@ -232,6 +259,7 @@ class BoundedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 BoundedConfig(**kw)
 
+    ## @brief Verify common map hinges point layout and epoch precision.
     def test_common_map_hinges_point_layout_and_epoch_precision(self):
         c = locked()
         anchor = S + 4 * NS
@@ -269,6 +297,7 @@ class BoundedTests(unittest.TestCase):
         self.assertTrue(np.array_equal(raw, before))
         self.assertEqual(records.points.dtype, dtype)
 
+    ## @brief Verify no scan retroactive change or imu coverage loss.
     def test_no_scan_retroactive_change_or_imu_coverage_loss(self):
         c = BoundedTimeAlignment()
         history = []
@@ -286,6 +315,7 @@ class BoundedTests(unittest.TestCase):
                     )  # same clock as IMU at scan end
         self.assertEqual(c.state, 'LOCKED')
 
+    ## @brief Verify valid max scan span and invalid imu fields.
     def test_valid_max_scan_span_and_invalid_imu_fields(self):
         c = locked()
         source = S + 3 * NS + 100_000_000
@@ -298,6 +328,7 @@ class BoundedTests(unittest.TestCase):
         for value in (float('nan'), float('inf'), None, '1'):
             self.assertFalse(finite_imu_fields((0.0, value)))
 
+    ## @brief Verify unobservable rate or large uncertainty forbids output.
     def test_unobservable_rate_or_large_uncertainty_forbids_output(self):
         c = locked()
         c._high_source = S + 10 * NS
@@ -312,6 +343,7 @@ class BoundedTests(unittest.TestCase):
         self.assertEqual(c.state, 'DEGRADED')
         self.assertEqual(c.failure_reason, 'envelope_uncertainty_exceeded')
 
+    ## @brief Verify one bounded transport slope window recovers but repeat latches.
     def test_one_bounded_transport_slope_window_recovers_but_repeat_latches(self):
         cfg = BoundedConfig(max_uncertainty_s=0.01)
         c = BoundedTimeAlignment(cfg)
@@ -337,6 +369,7 @@ class BoundedTests(unittest.TestCase):
         self.assertEqual(c.state, 'DEGRADED')
         self.assertEqual(c.failure_reason, 'estimated_rate_outside_bound')
 
+    ## @brief Verify out of bound rate needs bounded uncertainty.
     def test_out_of_bound_rate_needs_bounded_uncertainty(self):
         c = BoundedTimeAlignment(BoundedConfig(max_uncertainty_s=0.01))
         feed(c, events(3))
@@ -348,6 +381,7 @@ class BoundedTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BoundedConfig(max_out_of_bound_rate_windows=3)
 
+    ## @brief Verify configured 2000ppm accepts observed 1149ppm but keeps other guards.
     def test_configured_2000ppm_accepts_observed_1149ppm_but_keeps_other_guards(self):
         c = BoundedTimeAlignment(BoundedConfig(max_rate_ppm=2000.0, max_uncertainty_s=0.01))
         feed(c, events(3))
@@ -365,6 +399,7 @@ class BoundedTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BoundedConfig(max_rate_ppm=2000.1)
 
+    ## @brief Verify configured 10ms uncertainty boundary.
     def test_configured_10ms_uncertainty_boundary(self):
         for residual, expected in (
             (5_245_479, 'LOCKED'),
@@ -382,6 +417,7 @@ class BoundedTests(unittest.TestCase):
             self.assertEqual(c.state, expected)
         self.assertEqual(BoundedConfig(max_uncertainty_s=0.010001).max_uncertainty_s, 0.010001)
 
+    ## @brief Verify configured 20ms uncertainty boundary keeps age guard.
     def test_configured_20ms_uncertainty_boundary_keeps_age_guard(self):
         for residual, expected in (
             (10_668_714, 'LOCKED'),
@@ -401,12 +437,14 @@ class BoundedTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             BoundedConfig(max_uncertainty_s=0.020001)
 
+    ## @brief Verify single positive delay outlier does not set rate.
     def test_single_positive_delay_outlier_does_not_set_rate(self):
         c = BoundedTimeAlignment()
         feed(c, events(25, 0, jitter=True))
         self.assertEqual(c.state, 'LOCKED')
         self.assertLess(abs(c.rate_ppb), 100000)
 
+    ## @brief Verify gate invalid mapping zero and no self rearm.
     def test_gate_invalid_mapping_zero_and_no_self_rearm(self):
         g = nav.NavigationGate(mode='command_test', clock_required=True, limits=(.35,.35,.35))
         g.observe_alignment('LOCKED', True, 1.0)
@@ -423,6 +461,7 @@ class BoundedTests(unittest.TestCase):
         self.assertEqual(g.output(1.02), nav.ZERO)
         self.assertTrue(g.clock_failed)
 
+    ## @brief Verify adaptation cannot rejuvenate reference stale packet.
     def test_adaptation_cannot_rejuvenate_reference_stale_packet(self):
         c = locked()
         source = S + 3 * NS + 100_000_000
@@ -435,6 +474,7 @@ class BoundedTests(unittest.TestCase):
         self.assertIsNone(c.map_stamp('imu', source, receive, M + receive - R))
         self.assertEqual(c.failure_reason, 'measurement_stale_restart_required')
 
+    ## @brief Verify gate clock status ttl and invalid age.
     def test_gate_clock_status_ttl_and_invalid_age(self):
         for age in (-0.001, 0.501, float('nan')):
             g = nav.NavigationGate(mode='command_test', clock_required=True, limits=(.35,.35,.35))

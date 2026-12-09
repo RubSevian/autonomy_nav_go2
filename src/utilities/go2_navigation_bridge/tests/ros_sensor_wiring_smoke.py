@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_sensor_wiring_smoke.py
+# @brief Actual sensor relay, synthetic best-effort inputs only; no robot/SDK nodes.
 """Actual sensor relay, synthetic best-effort inputs only; no robot/SDK nodes."""
 import json
 import os

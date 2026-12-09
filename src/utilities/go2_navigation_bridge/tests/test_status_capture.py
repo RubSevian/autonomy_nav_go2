@@ -1,11 +1,19 @@
+## @file test_status_capture.py
+# @brief Exercise offline regressions for status capture.
 import io,json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parents[1]/'scripts'))
 from status_capture import StatusCapture,event_signature
 
 
+## @brief Verify short failure and recovery are kept between periodic samples.
 def test_short_failure_and_recovery_are_kept_between_periodic_samples():
     output=io.StringIO();capture=StatusCapture(output,.5)
+    ## @brief Record a synthetic diagnostic state at the requested monotonic timestamp.
+    # @param t Synthetic host-monotonic receipt/observation timestamp in nanoseconds.
+    # @param state Current measured/status snapshot supplied by the owning component.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @param age Original source-sample age used by this qualification window.
     def send(t,state,reason='',age=0):
         data=dict(state=state,reason=reason,observed_ns=t,age=age,
                   goal=dict(state='SUCCEEDED',revision=1,error_xy_m=age))
@@ -20,6 +28,7 @@ def test_short_failure_and_recovery_are_kept_between_periodic_samples():
     assert len(capture.pending)<=1
 
 
+## @brief Verify periodic retains latest original time and shutdown flushes tail.
 def test_periodic_retains_latest_original_time_and_shutdown_flushes_tail():
     output=io.StringIO();capture=StatusCapture(output,.5)
     for i in range(100):
@@ -34,6 +43,7 @@ def test_periodic_retains_latest_original_time_and_shutdown_flushes_tail():
     assert capture.summary()['pending']==0
 
 
+## @brief Verify nested reasons readiness and blockers bypass limit not ages.
 def test_nested_reasons_readiness_and_blockers_bypass_limit_not_ages():
     old=dict(goal=dict(state='SUCCEEDED',revision=1),tf_pair=dict(reason=''),
              input_timing=dict(gap_s=.01),blockers=[])

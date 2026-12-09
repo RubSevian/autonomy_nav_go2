@@ -1,3 +1,7 @@
+/**
+ * @file contour_graph.cpp
+ * @brief Contour graph component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -11,6 +15,11 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] params Params value in the representation given by `const ContourGraphParams& params`.
+ */
 void ContourGraph::Init(const rclcpp::Node::SharedPtr nh, const ContourGraphParams& params) {
     nh_ = nh;
     ctgraph_params_ = params;
@@ -22,6 +31,13 @@ void ContourGraph::Init(const rclcpp::Node::SharedPtr nh, const ContourGraphPara
     ContourGraph::boundary_contour_set_.clear();
 }
 
+/**
+ * @brief Update contour graph.
+ * @param[in] odom_node_ptr Graph node used as odom node ptr in the connectivity or route
+ *   calculation.
+ * @param[in] filtered_contours Filtered contours geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void ContourGraph::UpdateContourGraph(const NavNodePtr& odom_node_ptr,
                                       const std::vector<std::vector<Point3D>>& filtered_contours) {
     odom_node_ptr_ = odom_node_ptr;
@@ -63,6 +79,13 @@ void ContourGraph::UpdateContourGraph(const NavNodePtr& odom_node_ptr,
 }
 
 /* Match current contour with global navigation nodes */
+/**
+ * @brief /* Match current contour with global navigation nodes.
+ * @param[in] global_nodes Graph node used as global nodes in the connectivity or route calculation.
+ * @param[in] near_nodes Graph node used as near nodes in the connectivity or route calculation.
+ * @param[in,out] new_convex_vertices Graph node used as new convex vertices in the connectivity or
+ *   route calculation.
+ */
 void ContourGraph::MatchContourWithNavGraph(const NodePtrStack& global_nodes, const NodePtrStack& near_nodes, CTNodeStack& new_convex_vertices) {
     for (const auto& node_ptr : global_nodes) {
         node_ptr->is_contour_match = false;
@@ -91,6 +114,12 @@ void ContourGraph::MatchContourWithNavGraph(const NodePtrStack& global_nodes, co
     }
 }
 
+/**
+ * @brief Check whether nav nodes connect free polygon holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `is_navpoint`, `position`, `is_odom`, `is_boundary`.
+ * @param[in] node_ptr2 Node ptr2 exposing `is_navpoint`, `position`, `is_odom`, `is_boundary`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsNavNodesConnectFreePolygon(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     if (node_ptr1->is_navpoint || node_ptr2->is_navpoint) {
         if ((node_ptr1->position - node_ptr2->position).norm() < FARUtil::kNavClearDist) { // connect to internav node
@@ -111,6 +140,13 @@ bool ContourGraph::IsNavNodesConnectFreePolygon(const NavNodePtr& node_ptr1, con
     return ContourGraph::IsPointsConnectFreePolygon(cedge, bd_cedge, h_pair, is_global_check);
 }
 
+/**
+ * @brief Check whether point3 d connect free polygon holds for the supplied state.
+ * @param[in] p1 P1 geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] p2 P2 geometry in the coordinate system of the other supplied geometry values.
+ * @return The result of `ContourGraph::IsPointsConnectFreePolygon(cedge, ori_cedge, h_pair,
+ *   is_global_check)`.
+ */
 bool ContourGraph::IsPoint3DConnectFreePolygon(const Point3D& p1, const Point3D& p2) {
     const bool is_global_check = ContourGraph::IsNeedGlobalCheck(p1, p2);
     const ConnectPair ori_cedge(p1, p2);
@@ -119,6 +155,12 @@ bool ContourGraph::IsPoint3DConnectFreePolygon(const Point3D& p1, const Point3D&
     return ContourGraph::IsPointsConnectFreePolygon(cedge, ori_cedge, h_pair, is_global_check);
 }
 
+/**
+ * @brief Check whether edge collide boundary holds for the supplied state.
+ * @param[in] p1 P1 geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] p2 P2 geometry in the coordinate system of the other supplied geometry values.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsEdgeCollideBoundary(const Point3D& p1, const Point3D& p2) {
     if (ContourGraph::boundary_contour_.empty()) return false;
     const ConnectPair edge = ConnectPair(p1, p2);
@@ -128,6 +170,12 @@ bool ContourGraph::IsEdgeCollideBoundary(const Point3D& p1, const Point3D& p2) {
     return false;
 }
 
+/**
+ * @brief Check whether nav to goal connect free polygon holds for the supplied state.
+ * @param[in] node_ptr Node ptr exposing `position`, `is_frontier`, `is_boundary`.
+ * @param[in] goal_ptr Goal ptr exposing `position`, `is_boundary`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsNavToGoalConnectFreePolygon(const NavNodePtr& node_ptr, const NavNodePtr& goal_ptr) {
     if ((node_ptr->position - goal_ptr->position).norm() < FARUtil::kNavClearDist) return true;
     HeightPair h_pair(node_ptr->position, goal_ptr->position);
@@ -145,6 +193,13 @@ bool ContourGraph::IsNavToGoalConnectFreePolygon(const NavNodePtr& node_ptr, con
 }
 
 
+/**
+ * @brief Check whether ct match line free polygon holds for the supplied state.
+ * @param[in] matched_ctnode Matched ctnode exposing `position`.
+ * @param[in] matched_navnode Matched navnode exposing `position`.
+ * @param[in] is_global_check Whether is global check is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsCTMatchLineFreePolygon(const CTNodePtr& matched_ctnode, const NavNodePtr& matched_navnode, const bool& is_global_check) {
     if ((matched_ctnode->position - matched_navnode->position).norm() < FARUtil::kNavClearDist) return true;
     const HeightPair h_pair(matched_ctnode->position, matched_navnode->position);
@@ -153,6 +208,14 @@ bool ContourGraph::IsCTMatchLineFreePolygon(const CTNodePtr& matched_ctnode, con
     return ContourGraph::IsPointsConnectFreePolygon(cedge, bd_cedge, h_pair, is_global_check);
 }
 
+/**
+ * @brief Check whether points connect free polygon holds for the supplied state.
+ * @param[in] cedge Cedge exposing `start_p`, `end_p`.
+ * @param[in] bd_cedge Bd cedge value in the representation given by `const ConnectPair& bd_cedge`.
+ * @param[in] h_pair H pair value in the representation given by `const HeightPair h_pair`.
+ * @param[in] is_global_check Whether is global check is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsPointsConnectFreePolygon(const ConnectPair& cedge,
                                               const ConnectPair& bd_cedge,
                                               const HeightPair h_pair,
@@ -207,6 +270,12 @@ bool ContourGraph::IsPointsConnectFreePolygon(const ConnectPair& cedge,
     return true;
 }
 
+/**
+ * @brief Check whether nav nodes connect from contour holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `is_odom`, `ctnode`.
+ * @param[in] node_ptr2 Node ptr2 exposing `is_odom`, `ctnode`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsNavNodesConnectFromContour(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     if (node_ptr1->is_odom || node_ptr2->is_odom) return false;
     const CTNodePtr ctnode1 = node_ptr1->ctnode;
@@ -215,6 +284,12 @@ bool ContourGraph::IsNavNodesConnectFromContour(const NavNodePtr& node_ptr1, con
     return ContourGraph::IsCTNodesConnectFromContour(ctnode1, ctnode2);
 }
 
+/**
+ * @brief Check whether ct nodes connect from contour holds for the supplied state.
+ * @param[in] ctnode1 Ctnode1 exposing `poly_ptr`, `position`, `front`, `back`.
+ * @param[in] ctnode2 Ctnode2 exposing `poly_ptr`, `position`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsCTNodesConnectFromContour(const CTNodePtr& ctnode1, const CTNodePtr& ctnode2) {
     if (ctnode1 == ctnode2 || ctnode1->poly_ptr != ctnode2->poly_ptr) return false;
     // check for boundary collision
@@ -253,6 +328,11 @@ bool ContourGraph::IsCTNodesConnectFromContour(const CTNodePtr& ctnode1, const C
     return false;
 }
 
+/**
+ * @brief Find the first matched contour node associated with the supplied node.
+ * @param[in] ctnode_ptr Ctnode ptr exposing `is_global_match`, `front`.
+ * @return The `CTNodePtr` result computed from the accepted input values.
+ */
 CTNodePtr ContourGraph::FirstMatchedCTNode(const CTNodePtr& ctnode_ptr) {
     if (ctnode_ptr->is_global_match) return ctnode_ptr;
     CTNodePtr cur_ctnode_ptr = ctnode_ptr->front;
@@ -263,6 +343,12 @@ CTNodePtr ContourGraph::FirstMatchedCTNode(const CTNodePtr& ctnode_ptr) {
     return NULL;
 }
 
+/**
+ * @brief Match outrange node with ct node.
+ * @param[in] out_node_ptr Out node ptr exposing `position`.
+ * @param[in] near_nodes Graph node used as near nodes in the connectivity or route calculation.
+ * @return The `NavNodePtr` result computed from the accepted input values.
+ */
 NavNodePtr ContourGraph::MatchOutrangeNodeWithCTNode(const NavNodePtr& out_node_ptr, const NodePtrStack& near_nodes) {
     if (near_nodes.empty()) return NULL;
     float min_dist = FARUtil::kINF;
@@ -284,6 +370,14 @@ NavNodePtr ContourGraph::MatchOutrangeNodeWithCTNode(const NavNodePtr& out_node_
     return NULL;
 }
 
+/**
+ * @brief Check whether contour line match holds for the supplied state.
+ * @param[in] inNode_ptr In node ptr exposing `ctnode`, `position`.
+ * @param[in] outNode_ptr Out node ptr exposing `position`.
+ * @param[in,out] matched_ctnode Graph node used as matched ctnode in the connectivity or route
+ *   calculation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsContourLineMatch(const NavNodePtr& inNode_ptr, const NavNodePtr& outNode_ptr, CTNodePtr& matched_ctnode) {
     const CTNodePtr ctnode_ptr = inNode_ptr->ctnode;
     matched_ctnode = NULL;
@@ -332,6 +426,14 @@ bool ContourGraph::IsContourLineMatch(const NavNodePtr& inNode_ptr, const NavNod
     return false;
 }
 
+/**
+ * @brief Check whether ct nodes connect within order holds for the supplied state.
+ * @param[in] ctnode1 Ctnode1 exposing `poly_ptr`, `front`, `position`.
+ * @param[in] ctnode2 Ctnode2 exposing `poly_ptr`, `position`.
+ * @param[in,out] block_vertex Graph node used as block vertex in the connectivity or route
+ *   calculation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsCTNodesConnectWithinOrder(const CTNodePtr& ctnode1, const CTNodePtr& ctnode2, CTNodePtr& block_vertex) {
     block_vertex = NULL;
     if (ctnode1 == ctnode2 || ctnode1->poly_ptr != ctnode2->poly_ptr) return false;
@@ -346,6 +448,9 @@ bool ContourGraph::IsCTNodesConnectWithinOrder(const CTNodePtr& ctnode1, const C
     return true;
 }
 
+/**
+ * @brief Update contour enclosure relationships among the retained polygons.
+ */
 void ContourGraph::EnclosePolygonsCheck() {
     for (const auto& ctnode_ptr : ContourGraph::polys_ctnodes_) { // loop each polygon
         if (ctnode_ptr->poly_ptr->is_pillar) continue;
@@ -370,6 +475,14 @@ void ContourGraph::EnclosePolygonsCheck() {
     }
 }
 
+/**
+ * @brief Create ct node.
+ * @param[in] pos Pos geometry in the coordinate system of the other supplied geometry values.
+ * @param[in,out] ctnode_ptr Ctnode ptr exposing `position`, `front`, `back`, `is_global_match`,
+ *   `is_contour_necessary`.
+ * @param[in] poly_ptr Poly ptr value in the representation given by `const PolygonPtr& poly_ptr`.
+ * @param[in] is_pillar Whether is pillar is selected for this operation.
+ */
 void ContourGraph::CreateCTNode(const Point3D& pos, CTNodePtr& ctnode_ptr, const PolygonPtr& poly_ptr, const bool& is_pillar) {
     ctnode_ptr = std::make_shared<CTNode>();
     ctnode_ptr->position = pos;
@@ -384,6 +497,13 @@ void ContourGraph::CreateCTNode(const Point3D& pos, CTNodePtr& ctnode_ptr, const
     ctnode_ptr->connect_nodes.clear();
 }
 
+/**
+ * @brief Create polygon.
+ * @param[in] poly_points Poly points geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in,out] poly_ptr Poly ptr exposing `N`, `vertices`, `is_robot_inside`, `is_pillar`,
+ *   `perimeter`.
+ */
 void ContourGraph::CreatePolygon(const PointStack& poly_points, PolygonPtr& poly_ptr) {
     poly_ptr = std::make_shared<Polygon>();
     poly_ptr->N = poly_points.size();
@@ -394,6 +514,12 @@ void ContourGraph::CreatePolygon(const PointStack& poly_points, PolygonPtr& poly
     poly_ptr->perimeter = perimeter;
 }
 
+/**
+ * @brief Select the nearest eligible navigation node for a contour node.
+ * @param[in] ctnode_ptr Ctnode ptr exposing `free_direct`, `surf_dirs`, `position`.
+ * @param[in] near_nodes Graph node used as near nodes in the connectivity or route calculation.
+ * @return Current `nearest_node` value.
+ */
 NavNodePtr ContourGraph::NearestNavNodeForCTNode(const CTNodePtr& ctnode_ptr, const NodePtrStack& near_nodes) {
     NavNodePtr nearest_node = NULL;
     float min_edist = FARUtil::kINF;
@@ -436,6 +562,11 @@ NavNodePtr ContourGraph::NearestNavNodeForCTNode(const CTNodePtr& ctnode_ptr, co
     return nearest_node;
 }
 
+/**
+ * @brief Analyze surf angle and convexity.
+ * @param[in] contour_graph Graph node used as contour graph in the connectivity or route
+ *   calculation.
+ */
 void ContourGraph::AnalysisSurfAngleAndConvexity(const CTNodeStack& contour_graph) {
     for (const auto& ctnode_ptr : contour_graph) {
         if (ctnode_ptr->free_direct == NodeFreeDirect::PILLAR || ctnode_ptr->poly_ptr->is_pillar) {
@@ -488,6 +619,13 @@ void ContourGraph::AnalysisSurfAngleAndConvexity(const CTNodeStack& contour_grap
     }
 }
 
+/**
+ * @brief Check whether a pillar polygon holds for the supplied state.
+ * @param[in] vertex_points Vertex points geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in,out] perimeter Perimeter value checked against `ctgraph_params_.kPillarPerimeter`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsAPillarPolygon(const PointStack& vertex_points, float& perimeter) {
     perimeter = 0.0f;
     if (vertex_points.size() < 3) return true;
@@ -501,6 +639,12 @@ bool ContourGraph::IsAPillarPolygon(const PointStack& vertex_points, float& peri
     return perimeter > ctgraph_params_.kPillarPerimeter ? false : true;
 }
 
+/**
+ * @brief Check whether edge collide segment holds for the supplied state.
+ * @param[in] line Line exposing `first`, `second`.
+ * @param[in] edge Edge exposing `start_p`, `end_p`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsEdgeCollideSegment(const PointPair& line, const ConnectPair& edge) {
     const cv::Point2f start_p(line.first.x, line.first.y);
     const cv::Point2f end_p(line.second.x, line.second.y);
@@ -510,6 +654,12 @@ bool ContourGraph::IsEdgeCollideSegment(const PointPair& line, const ConnectPair
     return false;
 }
 
+/**
+ * @brief Check whether edge collide poly holds for the supplied state.
+ * @param[in] poly Poly geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] edge Edge value in the representation given by `const ConnectPair& edge`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsEdgeCollidePoly(const PointStack& poly, const ConnectPair& edge) {
     const int N = poly.size();
     if (N < 3) cout<<"Poly vertex size less than 3."<<endl;
@@ -522,6 +672,10 @@ bool ContourGraph::IsEdgeCollidePoly(const PointStack& poly, const ConnectPair& 
     return false;
 }
 
+/**
+ * @brief Analyze convexity of ct node.
+ * @param[in] ctnode_ptr Ctnode ptr exposing `surf_dirs`, `poly_ptr`, `free_direct`, `position`.
+ */
 void ContourGraph::AnalysisConvexityOfCTNode(const CTNodePtr& ctnode_ptr) {
     if (ctnode_ptr->surf_dirs.first  == Point3D(0,0,-1) || ctnode_ptr->surf_dirs.second == Point3D(0,0,-1) || ctnode_ptr->poly_ptr->is_pillar) {
         ctnode_ptr->surf_dirs.first = Point3D(0,0,-1), ctnode_ptr->surf_dirs.second == Point3D(0,0,-1);
@@ -543,6 +697,13 @@ void ContourGraph::AnalysisConvexityOfCTNode(const CTNodePtr& ctnode_ptr) {
     }
 }
 
+/**
+ * @brief Reproject point outside polygons.
+ * @param[in,out] point Point exposing `z`.
+ * @param[in] free_radius Free radius value in the representation given by `const float&
+ *   free_radius`.
+ * @return Current `is_inside_poly` value.
+ */
 bool ContourGraph::ReprojectPointOutsidePolygons(Point3D& point, const float& free_radius) {
     PolygonPtr inside_poly_ptr = NULL;
     bool is_inside_poly = false;
@@ -580,6 +741,11 @@ bool ContourGraph::ReprojectPointOutsidePolygons(Point3D& point, const float& fr
     return is_inside_poly;
 }
 
+/**
+ * @brief Add contour to sets.
+ * @param[in] node_ptr1 Node ptr1 exposing `id`, `is_boundary`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `is_boundary`.
+ */
 void ContourGraph::AddContourToSets(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     NavEdge edge(node_ptr1, node_ptr2);
     // force to form pair id1 < id2
@@ -591,6 +757,11 @@ void ContourGraph::AddContourToSets(const NavNodePtr& node_ptr1, const NavNodePt
     }
 }
 
+/**
+ * @brief Delete contour from sets.
+ * @param[in] node_ptr1 Node ptr1 exposing `id`, `is_boundary`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `is_boundary`.
+ */
 void ContourGraph::DeleteContourFromSets(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2) {
     NavEdge edge(node_ptr1, node_ptr2);
     // force to form pair id1 < id2
@@ -602,6 +773,9 @@ void ContourGraph::DeleteContourFromSets(const NavNodePtr& node_ptr1, const NavN
     }
 }
 
+/**
+ * @brief Extract global contours.
+ */
 void ContourGraph::ExtractGlobalContours() {
     ContourGraph::global_contour_.clear();
     ContourGraph::inactive_contour_.clear();
@@ -637,6 +811,13 @@ void ContourGraph::ExtractGlobalContours() {
     }
 }
 
+/**
+ * @brief Check whether valid boundary holds for the supplied state.
+ * @param[in] node_ptr1 Node ptr1 exposing `invalid_boundary`, `position`.
+ * @param[in] node_ptr2 Node ptr2 exposing `id`, `position`.
+ * @param[in,out] is_new Whether is new is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool ContourGraph::IsValidBoundary(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2, bool& is_new) {
     is_new = true;
     if (node_ptr1->invalid_boundary.find(node_ptr2->id) != node_ptr1->invalid_boundary.end()) { // already invalid
@@ -654,6 +835,12 @@ bool ContourGraph::IsValidBoundary(const NavNodePtr& node_ptr1, const NavNodePtr
     return true;
 }
 
+/**
+ * @brief Update odom free position.
+ * @param[in] odom_ptr Odom ptr exposing `position`.
+ * @param[in,out] global_free_p Global free p geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void ContourGraph::UpdateOdomFreePosition(const NavNodePtr& odom_ptr, Point3D& global_free_p) {
     Point3D free_p = odom_ptr->position;
     bool is_free_p = true;
@@ -687,6 +874,13 @@ void ContourGraph::UpdateOdomFreePosition(const NavNodePtr& odom_ptr, Point3D& g
     }
 }
 
+/**
+ * @brief Reproject edge.
+ * @param[in] ctnode_ptr1 Ctnode ptr1 exposing `position`.
+ * @param[in] node_ptr2 Node ptr2 exposing `position`.
+ * @param[in] dist Dist value in the representation given by `const float& dist`.
+ * @return Current `edgeOut` value.
+ */
 ConnectPair ContourGraph::ReprojectEdge(const CTNodePtr& ctnode_ptr1, const NavNodePtr& node_ptr2, const float& dist) {
     ConnectPair edgeOut;
     const float ndist = (ctnode_ptr1->position - node_ptr2->position).norm_flat();
@@ -698,6 +892,14 @@ ConnectPair ContourGraph::ReprojectEdge(const CTNodePtr& ctnode_ptr1, const NavN
     return edgeOut;
 }
 
+/**
+ * @brief Reproject edge.
+ * @param[in] node_ptr1 Node ptr1 exposing `position`, `is_contour_match`, `ctnode`, `free_direct`.
+ * @param[in] node_ptr2 Node ptr2 exposing `position`, `is_contour_match`, `ctnode`, `free_direct`.
+ * @param[in] dist Dist value in the representation given by `const float& dist`.
+ * @param[in] is_global_check Whether is global check is selected for this operation.
+ * @return Current `edgeOut` value.
+ */
 ConnectPair ContourGraph::ReprojectEdge(const NavNodePtr& node_ptr1, const NavNodePtr& node_ptr2, const float& dist, const bool& is_global_check) {
     ConnectPair edgeOut;
     const float ndist = (node_ptr1->position - node_ptr2->position).norm_flat();
@@ -719,6 +921,9 @@ ConnectPair ContourGraph::ReprojectEdge(const NavNodePtr& node_ptr1, const NavNo
     return edgeOut;
 }
 
+/**
+ * @brief Reset current contour.
+ */
 void ContourGraph::ResetCurrentContour() {
     this->ClearContourGraph();
     // clear contour sets

@@ -1,3 +1,5 @@
+## @file point_records.py
+# @brief Owned structured point records with deterministic preservation of padding.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -23,7 +25,13 @@
 import numpy as np
 
 
+## @brief Retain original point-record storage while exposing bounded selected views.
 class PointRecords:
+    ## @brief View original cloud bytes through the declared point-record dtype without
+    #   reconstruction.
+    # @param points Contiguous structured point array exposing original record bytes and declared
+    #   field dtype.
+    # @throws ValueError Raised with `'Contiguous structured point records required'`.
     def __init__(self, points):
         if points.dtype.names is None or not points.flags.c_contiguous:
             raise ValueError('Contiguous structured point records required')
@@ -31,6 +39,9 @@ class PointRecords:
         self._bytes = points.view(np.uint8).reshape(-1, points.dtype.itemsize).copy()
         self.points = self._bytes.view(self._dtype).reshape(-1)
 
+    ## @brief Select raw point records by mask while preserving original measured fields.
+    # @param mask Target/selection mask aligned with the corresponding image or point grid.
+    # @return Result of `self._bytes[mask].view(self._dtype).reshape(-1)`.
     def select(self, mask):
         # Index bytes, not the structured dtype: NumPy field transfer loops can
         # leave unnamed bytes uninitialized. The returned view owns its buffer.

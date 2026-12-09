@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for waypoint_rviz_plugin.
 cmake_minimum_required(VERSION 3.8)
 project(waypoint_rviz_plugin)
 

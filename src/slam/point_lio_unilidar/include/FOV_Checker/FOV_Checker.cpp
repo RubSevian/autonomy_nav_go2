@@ -1,23 +1,48 @@
+/**
+ * @file FOV_Checker.cpp
+ * @brief Fov checker component implementation and executable support.
+ */
 #include "FOV_Checker.h"
 
+/**
+ * @brief Construct FOV_Checker from the supplied dependencies and initial configuration.
+ */
 FOV_Checker::FOV_Checker(){
     // fp = fopen("/home/ecstasy/catkin_ws/fov_data.csv","w");
     // fprintf(fp,"cur_pose_x,cur_pose_y,cur_pose_z,axis_x,axis_y,axis_z,theta,depth\n");
     // fclose(fp);
 }
 
+/**
+ * @brief Release the resources owned by this FOV_Checker instance.
+ */
 FOV_Checker::~FOV_Checker(){
 
 }
 
+/**
+ * @brief Replace the configured env.
+ * @param[in] env_param Env param geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void FOV_Checker::Set_Env(BoxPointType env_param){
     env = env_param;
 }
 
+/**
+ * @brief Replace the configured box length.
+ * @param[in] box_len_param Box len param value in the representation given by `double
+ *   box_len_param`.
+ */
 void FOV_Checker::Set_BoxLength(double box_len_param){
     box_length = box_len_param;
 }
 
+/**
+ * @brief Round each component of the supplied Cartesian vector to the requested precision.
+ * @param vec Callable invoked by this operation for vec.
+ * @param[in] decimal Decimal value in the representation given by `int decimal`.
+ */
 void round_v3d(Eigen::Vector3d &vec, int decimal){
     double tmp;
     int t;
@@ -29,6 +54,15 @@ void round_v3d(Eigen::Vector3d &vec, int decimal){
     return;
 }
 
+/**
+ * @brief Check fov.
+ * @param[in] cur_pose Cur pose exposing `transpose`.
+ * @param[in] axis Axis exposing `norm`, `transpose`.
+ * @param[in] theta Theta value in the representation given by `double theta`.
+ * @param[in] depth Depth value in the representation given by `double depth`.
+ * @param[in,out] boxes Boxes geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void FOV_Checker::check_fov(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, double theta, double depth, vector<BoxPointType> &boxes){
     round_v3d(cur_pose,4);
     round_v3d(axis,3);
@@ -270,6 +304,16 @@ void FOV_Checker::check_fov(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, doub
     }
 }
 
+/**
+ * @brief Check box.
+ * @param[in] cur_pose Cur pose geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in] axis Axis geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] theta Theta value in the representation given by `double theta`.
+ * @param[in] depth Depth value in the representation given by `double depth`.
+ * @param[in] box Box exposing `vertex_min`, `vertex_max`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool FOV_Checker::check_box(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, double theta, double depth, const BoxPointType box){
     Eigen::Vector3d vertex[8];
     bool s;
@@ -327,6 +371,16 @@ bool FOV_Checker::check_box(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, doub
     return s;
 }
 
+/**
+ * @brief Check surface.
+ * @param[in] cur_pose Cur pose geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in] axis Axis exposing `dot`.
+ * @param[in] theta Theta value in the representation given by `double theta`.
+ * @param[in] depth Depth value in the representation given by `double depth`.
+ * @param[in] plane Plane exposing `p`.
+ * @return Current `s` value.
+ */
 bool FOV_Checker::check_surface(Eigen::Vector3d cur_pose, Eigen::Vector3d axis,  double theta, double depth, PlaneType plane){
     Eigen::Vector3d plane_p, plane_u, plane_v, plane_w, pc, p, vec;
     bool s;
@@ -356,6 +410,17 @@ bool FOV_Checker::check_surface(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, 
     return s;
 }
 
+/**
+ * @brief Check line.
+ * @param[in] cur_pose Cur pose geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in] axis Callable invoked by this operation for axis.
+ * @param[in] theta Theta value in the representation given by `double theta`.
+ * @param[in] depth Depth value in the representation given by `double depth`.
+ * @param[in] line_p Line p geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] line_vec Callable invoked by this operation for line vec.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool FOV_Checker::check_line(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, double theta, double depth, Eigen::Vector3d line_p, Eigen::Vector3d line_vec){
     Eigen::Vector3d p, vec_1, vec_2;
     double xl, yl, zl, xn, yn, zn, dot_1, dot_2, ln, pn, pl, l2, p2;
@@ -441,6 +506,16 @@ bool FOV_Checker::check_line(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, dou
     return false;
 }
 
+/**
+ * @brief Check point.
+ * @param[in] cur_pose Cur pose geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in] axis Axis geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] theta Theta value in the representation given by `double theta`.
+ * @param[in] depth Depth value in the representation given by `double depth`.
+ * @param[in] point Point geometry in the coordinate system of the other supplied geometry values.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool FOV_Checker::check_point(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, double theta, double depth, Eigen::Vector3d point){
     Eigen::Vector3d vec;
     double proj_len;
@@ -462,6 +537,11 @@ bool FOV_Checker::check_point(Eigen::Vector3d cur_pose, Eigen::Vector3d axis, do
     return s;
 }
 
+/**
+ * @brief Check box in env.
+ * @param[in] box Box exposing `vertex_min`, `vertex_max`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool FOV_Checker::check_box_in_env(BoxPointType box){
     if (box.vertex_min[0] >= env.vertex_min[0]-eps_value && box.vertex_min[1] >= env.vertex_min[1]-eps_value && box.vertex_min[2] >= env.vertex_min[2]-eps_value && box.vertex_max[0]<= env.vertex_max[0]+eps_value && box.vertex_max[1]<= env.vertex_max[1]+eps_value && box.vertex_max[2]<= env.vertex_max[2]+eps_value){
         return true; 

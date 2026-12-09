@@ -1,5 +1,16 @@
+/**
+ * @file far_planner_node.cpp
+ * @brief Far planner node component implementation and executable support.
+ */
 #include "far_planner/far_planner.h"
 
+/**
+ * @brief Initialize this executable and run the FARMaster component with its configured interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv){
   rclcpp::init(argc, argv);
 

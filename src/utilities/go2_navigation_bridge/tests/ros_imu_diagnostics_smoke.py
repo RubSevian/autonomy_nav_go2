@@ -1,3 +1,5 @@
+## @file ros_imu_diagnostics_smoke.py
+# @brief Synthetic loopback only: diagnostic parity and a delayed Python callback.
 """Synthetic loopback only: diagnostic parity and a delayed Python callback."""
 
 import json
@@ -18,6 +20,8 @@ from sensor_msgs.msg import Imu
 TOPIC = '/diagnostics/synthetic_raw_imu'
 
 
+## @brief Publish an identity-oriented stationary IMU stream with original 4 ms source-time
+#   increments.
 def fixture():
     rclpy.init()
     node = Node('synthetic_imu_fixture')
@@ -41,6 +45,11 @@ def fixture():
         rclpy.try_shutdown()
 
 
+## @brief Require private loopback DDS and verify relay/Point-LIO timing diagnostics under a known
+#   synthetic stall.
+# @throws RuntimeError Raised with `'Smoke test requires explicit private domain229 and loopback
+#   DDS'`.
+# @throws AssertionError Raised with `'native observer exited early'`.
 def main():
     if (os.environ.get('ROS_DOMAIN_ID') != '229'
             or 'name="lo"' not in os.environ.get('CYCLONEDDS_URI', '')
@@ -55,6 +64,9 @@ def main():
     from transform_sensors.transform_everything import Repuber
     original = Repuber.imu_callback
     stalled = False
+    ## @brief Inject one known 300 ms callback stall before continuing the original IMU callback.
+    # @param message Value supplied to `original`.
+    # @return Result of `original(self, message)`.
     def delayed(self, message):
         nonlocal stalled
         if self.input_diagnostics.stream('imu')['count'] > 200 and not stalled:

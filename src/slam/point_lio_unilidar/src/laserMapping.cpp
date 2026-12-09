@@ -1,3 +1,7 @@
+/**
+ * @file laserMapping.cpp
+ * @brief Laser mapping component implementation and executable support.
+ */
 #include <omp.h>
 #include <mutex>
 #include <math.h>
@@ -118,6 +122,10 @@ geometry_msgs::msg::PoseStamped msg_body_pose;
 
 std::unique_ptr<tf2_ros::TransformBroadcaster> tf_br;
 
+/**
+ * @brief Record process shutdown requested by the delivered POSIX signal.
+ * @param[in] sig Sig value in the representation given by `int sig`.
+ */
 void SigHandle(int sig)
 {
     flg_exit = true;
@@ -126,6 +134,10 @@ void SigHandle(int sig)
 }
 
 
+/**
+ * @brief Write the current LiDAR/IMU state to the supplied diagnostic stream.
+ * @param fp Fp value in the representation given by `FILE *fp`.
+ */
 inline void dump_lio_state_to_log(FILE *fp)
 {
     V3D rot_ang;
@@ -166,6 +178,11 @@ inline void dump_lio_state_to_log(FILE *fp)
 }
 
 
+/**
+ * @brief Transform one LiDAR-frame point through the configured LiDAR-to-IMU extrinsics.
+ * @param[in] pi Pi exposing `x`, `y`, `z`, `intensity`.
+ * @param[out] po Po exposing `x`, `y`, `z`, `intensity`.
+ */
 void pointBodyLidarToIMU(PointType const *const pi, PointType *const po)
 {
 
@@ -195,6 +212,9 @@ void pointBodyLidarToIMU(PointType const *const pi, PointType *const po)
 }
 
 int points_cache_size = 0;
+/**
+ * @brief Collect deferred point removals from the spatial map cache.
+ */
 void points_cache_collect()
 {
     PointVector points_history;
@@ -205,6 +225,9 @@ void points_cache_collect()
 
 BoxPointType LocalMap_Points;
 bool Localmap_Initialized = false;
+/**
+ * @brief Maintain the local map region around the current estimator field of view.
+ */
 void lasermap_fov_segment()
 {
     cub_needrm.shrink_to_fit();
@@ -271,6 +294,11 @@ void lasermap_fov_segment()
 }
 
 
+/**
+ * @brief Accept an incoming standard cloud and retain its original measurement timing.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
 {
     point_lio::StageTimer callback_timer(callback_timing);
@@ -381,6 +409,10 @@ void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
 }
 
 
+/**
+ * @brief Accept an incoming IMU sample while retaining its original measurement timestamp.
+ * @param[in] msg_in Msg in exposing `header`.
+ */
 void imu_cbk(const sensor_msgs::msg::Imu::ConstSharedPtr msg_in)
 {
 
@@ -417,6 +449,11 @@ void imu_cbk(const sensor_msgs::msg::Imu::ConstSharedPtr msg_in)
 }
 
 
+/**
+ * @brief Assemble a LiDAR scan with its corresponding IMU measurement interval.
+ * @param[in,out] meas Meas exposing `lidar`, `lidar_beg_time`, `lidar_last_time`, `imu`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool sync_packages(MeasureGroup &meas)
 {
 
@@ -533,6 +570,9 @@ bool sync_packages(MeasureGroup &meas)
 }
 
 
+/**
+ * @brief Insert the current accepted scan geometry into the retained incremental map.
+ */
 void map_incremental()
 {
     PointVector PointToAdd;
@@ -580,6 +620,10 @@ void map_incremental()
     ikdtree.Add_Points(PointNoNeedDownsample, false);
 }
 
+/**
+ * @brief Publish init kdtree.
+ * @param[in] pubLaserCloudFullRes Pub laser cloud full res exposing `publish`.
+ */
 void publish_init_kdtree(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFullRes)
 {
     int size_init_ikdtree = ikdtree.size();
@@ -600,6 +644,10 @@ void publish_init_kdtree(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Share
 
 PointCloudXYZI::Ptr pcl_wait_pub(new PointCloudXYZI(500000, 1));
 PointCloudXYZI::Ptr pcl_wait_save(new PointCloudXYZI());
+/**
+ * @brief Publish frame world.
+ * @param[in] pubLaserCloudFullRes Pub laser cloud full res exposing `publish`.
+ */
 void publish_frame_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFullRes)
 {
     if (scan_pub_en)
@@ -660,6 +708,10 @@ void publish_frame_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Share
 }
 
 
+/**
+ * @brief Publish frame body.
+ * @param[in] pubLaserCloudFull_body Pub laser cloud full body exposing `publish`.
+ */
 void publish_frame_body(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull_body)
 {
     int size = feats_undistort->points.size();
@@ -679,6 +731,10 @@ void publish_frame_body(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Shared
     publish_count -= PUBFRAME_PERIOD;
 }
 
+/**
+ * @brief Replace the configured posestamp.
+ * @param[in,out] out Out exposing `position`, `orientation`.
+ */
 template <typename T>
 void set_posestamp(T &out)
 {
@@ -707,6 +763,14 @@ void set_posestamp(T &out)
 // Optional diagnostic output-model trace. Never changes prediction/publication gates.
 std::atomic<bool> filter_trace_enabled{false};
 rclcpp::Publisher<std_msgs::msg::String>::SharedPtr filter_trace_pub;
+/**
+ * @brief Publish filter trace.
+ * @param[in] stage Stage text used by this operation.
+ * @param[in] target_time Target time value in the representation given by `double target_time`.
+ * @param[in] dt Elapsed integration or control period in seconds.
+ * @param[in] valid Whether the caller reports that the associated measurement passed its validity
+ *   checks.
+ */
 void publish_filter_trace(const char* stage, double target_time, double dt, bool valid=true)
 {
     if (!filter_trace_enabled || !filter_trace_pub || filter_trace_pub->get_subscription_count()==0) return;
@@ -732,6 +796,10 @@ void publish_filter_trace(const char* stage, double target_time, double dt, bool
     std_msgs::msg::String message;message.data=out.str();filter_trace_pub->publish(message);
 }
 
+/**
+ * @brief Publish odometry.
+ * @param[in] pubOdomAftMapped Pub odom aft mapped exposing `publish`.
+ */
 void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pubOdomAftMapped)
 {
     static OdomPublicationGate publication_gate(odometry_max_publish_rate_hz);
@@ -807,6 +875,10 @@ void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPt
     tf_br->sendTransform(trans_odom_to_base);
 }
 
+/**
+ * @brief Publish path.
+ * @param[in] pubPath Pub path exposing `publish`.
+ */
 void publish_path(rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath)
 {
     set_posestamp(msg_body_pose.pose);
@@ -822,6 +894,10 @@ void publish_path(rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath)
     }
 }
 
+/**
+ * @brief Run mapping.
+ * @return The result of `0`.
+ */
 int RunMapping()
 {
     auto node = rclcpp::Node::make_shared("laserMapping");
@@ -1573,6 +1649,13 @@ int RunMapping()
     return 0;
 }
 
+/**
+ * @brief Run the laser mapping executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char **argv)
 {
     rclcpp::init(argc, argv);

@@ -1,9 +1,20 @@
+/**
+ * @file start_before_traversability_test.cpp
+ * @brief Start before traversability test assertion fixtures and regression contracts.
+ */
 // Reproduce early-goal correction before any traversability callback. This
 // exercises the actual GraphPlanner/ContourGraph code, not a copied algorithm.
 #include "far_planner/graph_planner.h"
 #include <cassert>
 #include <limits>
 
+/**
+ * @brief Run the assertions and fixtures for start before traversability contracts.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
   {

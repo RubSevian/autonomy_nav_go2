@@ -1,3 +1,5 @@
+## @file test_navigation_gate.py
+# @brief Exercise offline regressions for navigation gate.
 import sys
 import unittest
 from types import SimpleNamespace
@@ -6,13 +8,19 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from navigation_gate import NavigationGate, ZERO
 from navigation_contract import valid_cloud_layout, locomotion_ready
 
+## @brief Group the navigation gate regression cases and their isolated fixtures.
 class GateTest(unittest.TestCase):
+    ## @brief Build a navigation gate with fresh synthetic sensors, authority, planner and goal
+    #   evidence.
+    # @param mode Explicit control/calibration mode selected before the relevant operation.
+    # @return `g`.
     def ready(self, mode='command_test'):
         g=NavigationGate(mode, limits=(.2,.1,.1))
         g.locomotion(True,10.)
         for key in ('lidar','imu','odom','tf','path','stop'):g.observe(key,True,10.)
         g.planner_active(True,10.);g.goal()
         return g
+    ## @brief Verify tf can be one second without relaxing other sensors.
     def test_tf_can_be_one_second_without_relaxing_other_sensors(self):
         g=NavigationGate('stack',tf_timeout=1., limits=(.2,.1,.1))
         for key in ('lidar','imu','odom'):g.observe(key,True,10.9)
@@ -25,6 +33,7 @@ class GateTest(unittest.TestCase):
             g.observe(key,True,10.)
             self.assertFalse(g.localization_ready(10.9))
 
+    ## @brief Verify tf odom two seconds then immediate failure.
     def test_tf_odom_two_seconds_then_immediate_failure(self):
         g=NavigationGate('stack',sensor_timeout=1.,tf_timeout=2., limits=(.2,.1,.1))
         for key in ('odom','tf'):g.observe(key,True,100.)
@@ -40,12 +49,14 @@ class GateTest(unittest.TestCase):
         self.assertTrue(g.localization_ready(102.1))
         self.assertFalse(g.goal_received)
 
+    ## @brief Verify directions and clamp.
     def test_directions_and_clamp(self):
         for axis in range(3):
             for sign in (-1,1):
                 g=self.ready();v=[0.,0.,0.];v[axis]=sign*9
                 self.assertTrue(g.accept(v,0,'vehicle',10.))
                 self.assertEqual(g.output(10.),tuple(sign*(.2,.1,.1)[i] if i==axis else 0. for i in range(3)))
+    ## @brief Verify full lateral reverse and diagonal norm.
     def test_full_lateral_reverse_and_diagonal_norm(self):
         import math
         for command in ((0,.35,0),(-.35,0,0),(-.35,-.35,.1)):
@@ -57,6 +68,7 @@ class GateTest(unittest.TestCase):
             self.assertTrue(all(abs(r-ratios[0])<1e-12 for r in ratios))
             g.cancel();self.assertEqual(g.output(10.),ZERO)
 
+    ## @brief Verify configured norm limit scales translation and yaw.
     def test_configured_norm_limit_scales_translation_and_yaw(self):
         import math
         for limit in (.15,.25,.35):
@@ -67,10 +79,12 @@ class GateTest(unittest.TestCase):
             self.assertAlmostEqual(out[0],limit/math.sqrt(2))
             self.assertAlmostEqual(out[2],.2/math.sqrt(2))
 
+    ## @brief Verify header and receive deadline.
     def test_header_and_receive_deadline(self):
         g=self.ready();g.accept((.1,0,0),.2,'vehicle',10.)
         self.assertNotEqual(g.output(10.04),ZERO)
         self.assertEqual(g.output(10.06),ZERO)
+    ## @brief Verify twist scaling preserves direction and curvature.
     def test_twist_scaling_preserves_direction_and_curvature(self):
         for v in ((.141,.141,.08),(-.141,.141,-.08),(.1,-.2,.3),(0.,0.,.4),(.03,.01,.02)):
             g=self.ready()
@@ -82,41 +96,50 @@ class GateTest(unittest.TestCase):
         g=self.ready();g.accept((.141,.141,.08),0,'vehicle',10.)
         self.assertAlmostEqual(g.output(10.)[0],.1)
         self.assertAlmostEqual(g.output(10.)[1],.1)
+    ## @brief Verify invalid revokes previous.
     def test_invalid_revokes_previous(self):
         for value,age,frame in [((float('nan'),0,0),0,'vehicle'),((.1,0,0),-.01,'vehicle'),((.1,0,0),.26,'vehicle'),((.1,0,0),0,'map')]:
             g=self.ready();g.accept((.1,0,0),0,'vehicle',10.)
             self.assertFalse(g.accept(value,age,frame,10.01));self.assertEqual(g.output(10.01),ZERO)
+    ## @brief Verify cancel resume no replay.
     def test_cancel_resume_no_replay(self):
         g=self.ready();g.accept((.1,0,0),0,'vehicle',10.)
         g.cancel();self.assertEqual(g.output(10.),ZERO)
         self.assertFalse(g.accept((.1,0,0),0,'vehicle',10.))
         g.resume();self.assertEqual(g.output(10.),ZERO)
         self.assertTrue(g.accept((.1,0,0),0,'vehicle',10.01))
+    ## @brief Verify sensor dropout not emergency.
     def test_sensor_dropout_not_emergency(self):
         for key in ('lidar','imu','odom','tf'):
             g=self.ready('stack');g.accept((.1,0,0),0,'vehicle',10.)
             g.observe(key,False,10.01);self.assertEqual(g.output(10.01),ZERO)
             g.observe(key,True,10.02);self.assertEqual(g.output(10.02),ZERO)
+    ## @brief Verify stale localization.
     def test_stale_localization(self):
         g=self.ready('stack');g.locomotion(True,10.6);g.planner_active(True,10.6)
         self.assertFalse(g.localization_ready(10.6));self.assertEqual(g.output(10.6),ZERO)
+    ## @brief Verify path stop and active.
     def test_path_stop_and_active(self):
         for kind in ('path','stop','active'):
             g=self.ready('stack');g.accept((.1,0,0),0,'vehicle',10.)
             if kind=='active':g.planner_active(False,10.01)
             else:g.observe(kind,False,10.01)
             self.assertEqual(g.output(10.01),ZERO)
+    ## @brief Verify fsm not active.
     def test_fsm_not_active(self):
         g=self.ready();g.accept((.1,0,0),0,'vehicle',10.)
         g.locomotion(False,10.01);self.assertEqual(g.output(10.01),ZERO)
         g.locomotion(True,10.02);self.assertEqual(g.output(10.02),ZERO)
+    ## @brief Verify readiness independent of leg activation.
     def test_readiness_independent_of_leg_activation(self):
         g=NavigationGate('command_test', limits=(.2,.1,.1));self.assertTrue(g.localization_ready(10.))
         self.assertFalse(g.accept((.1,0,0),0,'vehicle',10.))
+    ## @brief Verify source age not renewed by receipt.
     def test_source_age_not_renewed_by_receipt(self):
         g=self.ready('stack')
         g.observe('odom',True,10.,.4)
         self.assertFalse(g.localization_ready(10.11))
+    ## @brief Verify resume requires new goal and preserves external stop.
     def test_resume_requires_new_goal_and_preserves_external_stop(self):
         g=self.ready('stack');g.observe('stop',False,10.)
         g.cancel();g.resume()
@@ -124,11 +147,13 @@ class GateTest(unittest.TestCase):
         self.assertFalse(g.enabled(10.01))
         g.goal();self.assertFalse(g.enabled(10.01))
         g.observe('stop',True,10.02);self.assertTrue(g.enabled(10.02))
+    ## @brief Verify heartbeat must not be refreshed from cached intent.
     def test_heartbeat_must_not_be_refreshed_from_cached_intent(self):
         g=self.ready('stack')
         for name in ('lidar','imu','odom','tf','path'):g.observe(name,True,10.6)
         g.locomotion(True,10.6)
         self.assertFalse(g.enabled(10.6));self.assertEqual(g.block_reason,'planner_inactive')
+    ## @brief Verify configured freshness applies to path heartbeat and locomotion.
     def test_configured_freshness_applies_to_path_heartbeat_and_locomotion(self):
         for stale,reason in [('path','path_unavailable'),('heartbeat','planner_inactive'),('locomotion','locomotion_not_active')]:
             g=NavigationGate('stack',sensor_timeout=.1, limits=(.2,.1,.1))
@@ -139,6 +164,7 @@ class GateTest(unittest.TestCase):
             elif stale=='heartbeat':g.planner_active(True,10.)
             else:g.locomotion(True,10.)
             self.assertFalse(g.enabled(10.11));self.assertEqual(g.block_reason,reason)
+    ## @brief Verify cloud layout rejects corrupt structure.
     def test_cloud_layout_rejects_corrupt_structure(self):
         fields=[SimpleNamespace(name=name,offset=i*4,datatype=7,count=1) for i,name in enumerate(('x','y','z','intensity','time'))]
         msg=SimpleNamespace(fields=fields,width=1,height=1,point_step=20,row_step=20,data=bytes(20))
@@ -149,6 +175,7 @@ class GateTest(unittest.TestCase):
         fields[-1].name='t';self.assertFalse(valid_cloud_layout(msg));fields[-1].name='time'
         fields[-1].datatype=6;self.assertFalse(valid_cloud_layout(msg));fields[-1].datatype=7
         fields.append(fields[0]);self.assertFalse(valid_cloud_layout(msg))
+    ## @brief Verify cancel rpc keeps one future and backs off.
     def test_cancel_rpc_keeps_one_future_and_backs_off(self):
         import ast
         source=ast.parse((Path(__file__).resolve().parents[1]/'scripts/go2_navigation_bridge.py').read_text())
@@ -157,6 +184,11 @@ class GateTest(unittest.TestCase):
         ns={'Trigger':SimpleNamespace(Request=lambda:None)}
         exec(compile(ast.fix_missing_locations(ast.Module(body=[method],type_ignores=[])),'<actual cancel_far_tick>','exec'),ns)
         sent=[];removed=[]
+        ## @brief Record a single unresolved cancellation future to verify RPC backoff without
+        #   duplicate requests.
+        # @param request Unused compatibility argument accepted to match the existing callback,
+        #   adapter or regression-fixture signature.
+        # @return `future`.
         def send(request):
             future=SimpleNamespace(done=lambda:False);sent.append(future);return future
         state=SimpleNamespace(cancel_retry=.5,cancel_timeout=1.,far_cancel_future=None,far_cancel_pending=True,far_cancel_started=0.,far_cancel_retry_at=0.,far_cancel_client=SimpleNamespace(service_is_ready=lambda:True,call_async=send,remove_pending_request=removed.append))
@@ -167,10 +199,15 @@ class GateTest(unittest.TestCase):
         tick(state,1.1);self.assertEqual(len(removed),1)
         tick(state,1.2);self.assertEqual(len(sent),1)
         tick(state,1.61);self.assertEqual(len(sent),2)
+    ## @brief Verify unknown mode.
     def test_unknown_mode(self):
         with self.assertRaises(ValueError):NavigationGate('sim', limits=(.2,.1,.1))
 
+## @brief Group the navigation gate regression cases and their isolated fixtures.
 class LocomotionContractTest(unittest.TestCase):
+    ## @brief Serialize valid locomotion readiness with explicit per-test field overrides.
+    # @param changes Explicit field overrides applied to the synthetic status/goal fixture.
+    # @return Result of `yaml.safe_dump(status)`.
     def payload(self, **changes):
         import yaml
         status = dict(state='ACTIVE', phase='RL_ZERO', output_enabled=True,
@@ -178,23 +215,27 @@ class LocomotionContractTest(unittest.TestCase):
         status.update(changes)
         return yaml.safe_dump(status)
 
+    ## @brief Verify active navigation and remote are distinct.
     def test_active_navigation_and_remote_are_distinct(self):
         for phase in ('RL_ZERO', 'RL_ACTIVE'):
             self.assertTrue(locomotion_ready(self.payload(phase=phase)))
             self.assertFalse(locomotion_ready(self.payload(phase=phase, command_source='REMOTE')))
 
+    ## @brief Verify each readiness condition can revoke.
     def test_each_readiness_condition_can_revoke(self):
         for changes in (dict(state='STANDBY'), dict(phase='HOLDING'),
                         dict(output_enabled=False), dict(fault_latched=True)):
             with self.subTest(changes=changes):
                 self.assertFalse(locomotion_ready(self.payload(**changes)))
 
+    ## @brief Verify malformed missing fields and unsafe tags revoke.
     def test_malformed_missing_fields_and_unsafe_tags_revoke(self):
         for payload in ('', 'null', '[]', '42', '{}', '{state: ACTIVE}',
                         '{broken:', '!!python/object/apply:builtins.str [123]'):
             with self.subTest(payload=payload):
                 self.assertFalse(locomotion_ready(payload))
 
+    ## @brief Verify safe python fallback preserves contract.
     def test_safe_python_fallback_preserves_contract(self):
         import yaml
         from unittest.mock import patch

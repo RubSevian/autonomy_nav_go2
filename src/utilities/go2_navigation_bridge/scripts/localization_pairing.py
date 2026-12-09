@@ -1,3 +1,5 @@
+## @file localization_pairing.py
+# @brief Bounded, ROS-independent reconciliation of odometry and actual TF revisions.
 """Bounded, ROS-independent reconciliation of odometry and actual TF revisions.
 
 Arrival time never renews measurement freshness. A verified vehicle pose is
@@ -9,6 +11,7 @@ from dataclasses import dataclass
 import math
 
 
+## @brief Declare bounded history, age and same-revision agreement limits.
 @dataclass(frozen=True, slots=True)
 class PairingConfig:
     max_age_s: float = .5
@@ -17,6 +20,10 @@ class PairingConfig:
     position_tolerance_m: float = .001
     quaternion_tolerance: float = .001
 
+    ## @brief Reject inconsistent localization history, age and pose-error limits.
+    # @throws ValueError Raised with `'Pairing durations/tolerances must be finite and positive'`.
+    # @throws ValueError Raised with `'Pair history must cover the sensor freshness deadline'`.
+    # @throws ValueError Raised with `'Pair history sample cap must be a positive integer'`.
     def __post_init__(self):
         for value in (self.max_age_s, self.history_s, self.position_tolerance_m,
                       self.quaternion_tolerance):
@@ -28,6 +35,7 @@ class PairingConfig:
             raise ValueError('Pair history sample cap must be a positive integer')
 
 
+## @brief Carry one timestamped pose with explicit parent/child frames and quaternion.
 @dataclass(frozen=True, slots=True)
 class PoseSample:
     stamp_ns: int
@@ -36,6 +44,11 @@ class PoseSample:
     position: tuple
     quaternion: tuple
 
+    ## @brief Check the pose header, frames, finite coordinates and quaternion norm.
+    # @return Boolean result of `type(self.stamp_ns) is int and self.stamp_ns > 0 and
+    #   bool(self.frame) and bool(self.child) and (len(self.position) == 3) and (len(self.quaternion)
+    #   == 4) and all((math.isfinite(v) for v in (*self.position, *self.quaternion))) and (0.5 <
+    #   sum((v * v for v in self.quaternion)) < 1.5)`.
     def valid(self):
         return (type(self.stamp_ns) is int and self.stamp_ns > 0 and
                 bool(self.frame) and bool(self.child) and len(self.position) == 3 and
@@ -44,6 +57,10 @@ class PoseSample:
                 .5 < sum(v*v for v in self.quaternion) < 1.5)
 
 
+## @brief Component-wise translation and sign-invariant quaternion errors.
+# @param a First same-stamp pose revision used for position/quaternion disagreement measurement.
+# @param b Second same-stamp pose revision compared with the first revision.
+# @return Tuple containing `position`, `quaternion`.
 def pose_errors(a, b):
     """Component-wise translation and sign-invariant quaternion errors."""
     position = max(abs(x-y) for x, y in zip(a.position, b.position))
@@ -52,25 +69,39 @@ def pose_errors(a, b):
     return position, quaternion
 
 
+## @brief Retain bounded original pose revisions without renewing their measurement times.
 class PoseHistory:
     """Compact immutable poses; ordered stamps and bounded revision buckets."""
+    ## @brief Initialize bounded timestamp-indexed pose revisions using the pairing configuration.
+    # @param config Configuration mapping governing this component; values are validated by the
+    #   owning loader.
     def __init__(self, config):
         self.config = config
         self.stamps = []
         self.buckets = {}
         self.count = 0
 
+    ## @brief Discard all retained pose revisions in the current history.
+    # @details Updates stored `count`.
+    # @details Invokes `self.stamps.clear`, `self.buckets.clear` on the owned/configured resources.
     def clear(self):
         self.stamps.clear()
         self.buckets.clear()
         self.count = 0
 
+    ## @brief Remove pose revisions older than the supplied source-clock cutoff.
+    # @param cutoff_ns Timestamp/duration in nanoseconds; preserve the clock domain of the
+    #   associated source/deadline.
+    # @details Updates stored `count`.
     def prune(self, cutoff_ns):
         index = bisect_left(self.stamps, cutoff_ns)
         for stamp in self.stamps[:index]:
             self.count -= len(self.buckets.pop(stamp))
         del self.stamps[:index]
 
+    ## @brief Retain a pose revision subject to bounded history and original timestamp order.
+    # @param pose Original validated pose revision retained under its source timestamp.
+    # @details Updates stored `count`.
     def observe(self, pose):
         high_water = max(pose.stamp_ns, self.stamps[-1] if self.stamps else 0)
         cutoff = high_water - int(self.config.history_s * 1e9)
@@ -91,12 +122,17 @@ class PoseHistory:
                 del self.stamps[0]
 
 
+## @brief Carry a localization chain lookup failure reason and its diagnostic details.
 class PairLookupError(Exception):
+    ## @brief Retain the explicit localization lookup failure reason and details.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @param detail Additional diagnostic text associated with the explicit pairing failure.
     def __init__(self, reason, detail=''):
         super().__init__(detail or reason)
         self.reason = reason
 
 
+## @brief Pair original same-time odometry/TF revisions with their resolved vehicle pose.
 @dataclass(frozen=True, slots=True)
 class LocalizationPair:
     odom: PoseSample
@@ -106,7 +142,11 @@ class LocalizationPair:
     quaternion_error: float
 
 
+## @brief Pair matching source stamps and revisions before resolving a fresh vehicle transform.
 class LocalizationPairing:
+    ## @brief Create original-stamp odometry/TF histories and clear selected-pair diagnostics.
+    # @param config Configuration mapping governing this component; values are validated by the
+    #   owning loader.
     def __init__(self, config):
         self.config = config
         self.odom = PoseHistory(config)
@@ -120,6 +160,11 @@ class LocalizationPairing:
         self.candidate_position_error_m = None
         self.candidate_quaternion_error = None
 
+    ## @brief Reset paired histories and report the localization invalidation reason.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @details Updates stored `selected`, `reason`, `waiting_reason`, `detail`, `fallback`,
+    #   `candidate_position_error_m`.
+    # @details Invokes `self.odom.clear`, `self.tf.clear` on the owned/configured resources.
     def clear(self, reason='not_observed'):
         self.odom.clear()
         self.tf.clear()
@@ -131,21 +176,44 @@ class LocalizationPairing:
         self.candidate_position_error_m = None
         self.candidate_quaternion_error = None
 
+    ## @brief Retain an original odometry sample for same-stamp pairing.
+    # @param pose Original validated odometry sample retained for same-stamp TF pairing.
+    # @details Invokes `self.clear` on the owned/configured resources.
     def observe_odom(self, pose):
         if not pose.valid():
             self.clear('invalid_odometry')
             return
         self.odom.observe(pose)
 
+    ## @brief Retain an original TF revision for same-stamp pairing.
+    # @param pose Original validated TF revision retained for same-stamp odometry pairing.
+    # @details Invokes `self.clear` on the owned/configured resources.
     def observe_tf(self, pose):
         if not pose.valid():
             self.clear('invalid_tf')
             return
         self.tf.observe(pose)
 
+    ## @brief Check that a source timestamp has a nonnegative age within the configured TTL.
+    # @param stamp_ns Timestamp/duration in nanoseconds; preserve the clock domain of the
+    #   associated source/deadline.
+    # @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+    #   checked stamp.
+    # @return Boolean result of `0 <= now_ns - stamp_ns <= int(self.config.max_age_s *
+    #   1000000000.0)`.
     def _fresh(self, stamp_ns, now_ns):
         return 0 <= now_ns - stamp_ns <= int(self.config.max_age_s * 1e9)
 
+    ## @brief Resolve only exact stamps received on BOTH streams, newest first.
+    # @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+    #   checked stamp.
+    # @param resolve_vehicle Callable resolving the exact paired odometry/TF stamp into the
+    #   vehicle-frame pose.
+    # @return Depending on the accepted/rejected branch: `self.selected`. Returns None on the
+    #   no-value branch.
+    # @details Updates stored `last_now_ns`, `candidate_position_error_m`,
+    #   `candidate_quaternion_error`, `detail`, `selected`, `reason`.
+    # @details Invokes `self.clear` on the owned/configured resources.
     def select(self, now_ns, resolve_vehicle):
         """Resolve only exact stamps received on BOTH streams, newest first.
 
@@ -166,6 +234,13 @@ class LocalizationPairing:
         self.detail = ''
         fresh_odom = [s for s in self.odom.stamps if self._fresh(s, now_ns)]
         fresh_tf = {s for s in self.tf.stamps if self._fresh(s, now_ns)}
+        ## @brief Explain whether an unavailable localization stream is missing, future-dated or
+        #   stale.
+        # @param name Stable identifier used in configuration lookup or diagnostics.
+        # @param history Bounded original-stamp pose history whose newest sample explains
+        #   missing/future/stale state.
+        # @return Depending on the accepted/rejected branch: `name + '_missing'`, `name +
+        #   ('_future' if history.stamps[-1] > now_ns else '_stale')`.
         def stream_reason(name, history):
             if not history.stamps:
                 return name + '_missing'
@@ -218,6 +293,14 @@ class LocalizationPairing:
         self.selected = None
         return None
 
+    ## @brief Describe selected-pair age, revision agreement and bounded stream histories.
+    # @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+    #   checked stamp.
+    # @return Mapping containing `reason`, `waiting_reason`, `detail`, `using_previous_pair`,
+    #   `selected_stamp_ns`, `selected_age_s`, `selected_fresh`, `position_error_m`,
+    #   `quaternion_error`, `candidate_position_error_m`, `candidate_quaternion_error`,
+    #   `odom_samples`, `tf_samples`, `latest_odom_stamp_ns`, `latest_tf_stamp_ns`,
+    #   `latest_odom_age_s`, `latest_tf_age_s`.
     def snapshot(self, now_ns):
         pair = self.selected
         fresh = bool(pair and self._fresh(pair.odom.stamp_ns, now_ns))

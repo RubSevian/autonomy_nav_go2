@@ -1,3 +1,7 @@
+/**
+ * @file scan_handler.cpp
+ * @brief Scan handler component implementation and executable support.
+ */
 /*
  * Dynamic Route Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -14,6 +18,10 @@ const char SCAN_BIT = char(1); // 0001
 const char OBS_BIT  = char(2); // 0010
 const char RAY_BIT  = char(4); // 0100
 
+/**
+ * @brief 0100.
+ * @param[in] params Params value in the representation given by `const ScanHandlerParams& params`.
+ */
 void ScanHandler::Init(const ScanHandlerParams& params) {
     scan_params_ = params;
     row_num_ = std::ceil(scan_params_.terrain_range * 2.0f / scan_params_.voxel_size);
@@ -28,11 +36,18 @@ void ScanHandler::Init(const ScanHandlerParams& params) {
     is_grids_init_ = true;
 }
 
+/**
+ * @brief Reset initialized scan voxels to their initial occupancy-bit state.
+ */
 void ScanHandler::ReInitGrids() {
     if (!is_grids_init_) return;
     voxel_grids_->ReInitGrid(INIT_BIT);
 }
 
+/**
+ * @brief Update robot position.
+ * @param[in] robot_pos Robot pos exposing `x`, `y`, `z`.
+ */
 void ScanHandler::UpdateRobotPosition(const Point3D& robot_pos) {
     if (!is_grids_init_) return;
     Eigen::Vector3d grid_origin;
@@ -44,6 +59,12 @@ void ScanHandler::UpdateRobotPosition(const Point3D& robot_pos) {
     center_p_ = FARUtil::Point3DToPCLPoint(robot_pos);
 }
 
+/**
+ * @brief Replace the configured current scan cloud.
+ * @param[in] scanCloudIn Scan cloud in exposing `points`.
+ * @param[in] freeCloudIn Free cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void ScanHandler::SetCurrentScanCloud(const PointCloudPtr& scanCloudIn, const PointCloudPtr& freeCloudIn) {
     if (!is_grids_init_ || scanCloudIn->empty()) return;
     // remove free scan points
@@ -74,6 +95,11 @@ void ScanHandler::SetCurrentScanCloud(const PointCloudPtr& scanCloudIn, const Po
     }
 }
 
+/**
+ * @brief Replace the configured surround obs cloud.
+ * @param[in] obsCloudIn Obs cloud in exposing `points`.
+ * @param[in] is_filter_cloud Whether is filter cloud is selected for this operation.
+ */
 void ScanHandler::SetSurroundObsCloud(const PointCloudPtr& obsCloudIn, const bool& is_filter_cloud) {
     if (!is_grids_init_ || obsCloudIn->empty()) return;
     if (is_filter_cloud) FARUtil::FilterCloud(obsCloudIn, scan_params_.voxel_size);
@@ -85,6 +111,11 @@ void ScanHandler::SetSurroundObsCloud(const PointCloudPtr& obsCloudIn, const boo
     }
 }
 
+/**
+ * @brief Extract dy obs cloud.
+ * @param[in] cloudIn Cloud in exposing `points`.
+ * @param[in] dyObsCloudOut Dy obs cloud out exposing `points`.
+ */
 void ScanHandler::ExtractDyObsCloud(const PointCloudPtr& cloudIn, const PointCloudPtr& dyObsCloudOut) {
     if (!is_grids_init_ || cloudIn->empty()) return;
     dyObsCloudOut->clear();
@@ -99,6 +130,11 @@ void ScanHandler::ExtractDyObsCloud(const PointCloudPtr& cloudIn, const PointClo
     }
 }
 
+/**
+ * @brief Replace the configured ray cloud.
+ * @param[in] point_sub Point sub geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void ScanHandler::SetRayCloud(const Eigen::Vector3i& point_sub) {
     Eigen::Vector3i dir_sub = point_sub - center_sub_; 
     if (dir_sub.squaredNorm() < 1.0) return;
@@ -154,6 +190,11 @@ void ScanHandler::SetRayCloud(const Eigen::Vector3i& point_sub) {
     }
 }
 
+/**
+ * @brief Construct the point-cloud visualization of the selected grid cells.
+ * @param[in] cloudOut Cloud out exposing `points`.
+ * @param[in] type Type value in the representation given by `const GridStatus& type`.
+ */
 void ScanHandler::GridVisualCloud(const PointCloudPtr& cloudOut, const GridStatus& type) {
     if (!is_grids_init_) return;
     const int N = voxel_grids_->GetCellNumber();

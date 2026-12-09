@@ -1,3 +1,7 @@
+/**
+ * @file intersection.h
+ * @brief Intersection interfaces, state and value helpers.
+ */
 #ifndef INTERSECTION_H
 #define INTERSECTION_H
 
@@ -14,6 +18,14 @@ using namespace cv;
 
 namespace POLYOPS {
 
+/**
+ * @brief Check whether the middle point lies on the closed segment defined by the other endpoints.
+ * @param[in] p P exposing `x`, `y`.
+ * @param[in] q Joint or motor position values in radians, in the order and coordinates declared by
+ *   the interface.
+ * @param[in] r R exposing `x`, `y`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 static bool onSegment(Point2f p, Point2f q, Point2f r)
 {
 	if (q.x <= max(p.x, r.x) && q.x >= min(p.x, r.x) &&
@@ -28,6 +40,17 @@ static bool onSegment(Point2f p, Point2f q, Point2f r)
 // 0 --> p, q and r are colinear
 // 1 --> Clockwise
 // 2 --> Counterclockwise
+/**
+ * @brief To find orientation of ordered triplet (p, q, r).
+ *
+ * @details To find orientation of ordered triplet (p, q, r). The function returns following values
+ *   0 --> p, q and r are colinear 1 --> Clockwise 2 --> Counterclockwise
+ * @param[in] p P exposing `y`, `x`.
+ * @param[in] q Joint or motor position values in radians, in the order and coordinates declared by
+ *   the interface.
+ * @param[in] r R exposing `x`, `y`.
+ * @return The `int` result computed from the accepted input values.
+ */
 static int orientation(Point2f p, Point2f q, Point2f r)
 {
 	// for details of below formula.
@@ -41,6 +64,14 @@ static int orientation(Point2f p, Point2f q, Point2f r)
 
 // The main function that returns true if line segment 'p1q1'
 // and 'p2q2' intersect.
+/**
+ * @brief The main function that returns true if line segment 'p1q1' and 'p2q2' intersect.
+ * @param[in] p1 P1 geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] q1 Q1 geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] p2 P2 geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] q2 Q2 geometry in the coordinate system of the other supplied geometry values.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 static bool doIntersect(Point2f p1, Point2f q1, Point2f p2, Point2f q2)
 {
 	// Find the four orientations needed for general and

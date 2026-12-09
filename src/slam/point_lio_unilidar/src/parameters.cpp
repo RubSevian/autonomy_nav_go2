@@ -1,3 +1,7 @@
+/**
+ * @file parameters.cpp
+ * @brief Parameters component implementation and executable support.
+ */
 #include "parameters.h"
 #include <cmath>
 #include <stdexcept>
@@ -88,6 +92,15 @@ bool scan_body_pub_en;
 shared_ptr<Preprocess> p_pre;
 double time_lag_imu_to_lidar = 0.0;
 
+/**
+ * @brief Declare a ROS parameter with its default and read the selected configuration value.
+ * @param[in] node ROS node or graph node addressed by this operation; the declared type determines
+ *   which.
+ * @param[in] name Name text used by this operation.
+ * @param variable Variable value in the representation given by `T& variable`.
+ * @param[in] default_value Default value value in the representation given by `const T&
+ *   default_value`.
+ */
 template<typename T>
 void declare_and_get_parameter(rclcpp::Node::SharedPtr node, std::string name, T& variable, const T& default_value) {
     node->declare_parameter<T>(name, default_value);
@@ -95,6 +108,14 @@ void declare_and_get_parameter(rclcpp::Node::SharedPtr node, std::string name, T
 
 }
 
+/**
+ * @brief Read parameters.
+ * @param[in] node ROS node or graph node addressed by this operation; the declared type determines
+ *   which.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ */
 void readParameters(rclcpp::Node::SharedPtr node)
 {
   p_pre.reset(new Preprocess());

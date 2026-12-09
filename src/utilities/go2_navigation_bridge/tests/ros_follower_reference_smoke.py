@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file ros_follower_reference_smoke.py
+# @brief Actual installed follower, synthetic paired paths; localhost only, no actuator.
 """Actual installed follower, synthetic paired paths; localhost only, no actuator."""
 import math
 import os
@@ -18,6 +20,8 @@ from visibility_graph_msg.msg import LocalPathConstraint
 from diagnostic_msgs.msg import DiagnosticArray
 
 
+## @brief Run synthetic follower-reference tests for source-pose offsets, stale odometry and paired
+#   revisions.
 def main():
     rclpy.init()
     node = rclpy.create_node('follower_reference_smoke')
@@ -41,6 +45,14 @@ def main():
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, start_new_session=True)
     revision = 0
 
+    ## @brief Publish reference-pose/path constraints with controlled ages and pairing while
+    #   collecting follower commands.
+    # @param seconds Operand used in `time.monotonic() + seconds`.
+    # @param source_x Synthetic odometry X coordinate used to compare reference-point transforms.
+    # @param yaw Heading angle in radians in the associated map/vehicle frame.
+    # @param source_age Operand used in `now - rclpy.duration.Duration(seconds=source_age)`.
+    # @param odom_age Operand used in `now - rclpy.duration.Duration(seconds=odom_age)`.
+    # @param paired Whether the fixture provides a matching odometry/TF sample pair.
     def pump(seconds, source_x=0., yaw=0., source_age=.1, odom_age=0., paired=True):
         nonlocal revision
         commands.clear()
@@ -92,6 +104,7 @@ def main():
                 rclpy.spin_once(node, timeout_sec=.005)
         assert commands, 'no command observations'
 
+    ## @brief Require the last five observed command samples to be numerically zero.
     def stopped():
         assert all(max(map(abs, v)) < 1.e-6 for v in commands[-5:]), commands[-5:]
 

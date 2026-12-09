@@ -1,3 +1,7 @@
+/**
+ * @file waypoint_tool.cpp
+ * @brief Waypoint tool component implementation and executable support.
+ */
 #include <waypoint_tool.hpp>
 
 #include <string>
@@ -9,6 +13,9 @@
 
 namespace waypoint_rviz_plugin
 {
+/**
+ * @brief Construct WaypointTool from the supplied dependencies and initial configuration.
+ */
 WaypointTool::WaypointTool()
 : rviz_default_plugins::tools::PoseTool(), qos_profile_(5)
 {
@@ -23,6 +30,9 @@ WaypointTool::WaypointTool()
 
 WaypointTool::~WaypointTool() = default;
 
+/**
+ * @brief Initialize the RViz tool and its configured middleware interfaces.
+ */
 void WaypointTool::onInitialize()
 {
   rviz_default_plugins::tools::PoseTool::onInitialize();
@@ -33,6 +43,9 @@ void WaypointTool::onInitialize()
   vehicle_z = 0;
 }
 
+/**
+ * @brief Update topic.
+ */
 void WaypointTool::updateTopic()
 {
   rclcpp::Node::SharedPtr raw_node =
@@ -44,11 +57,21 @@ void WaypointTool::updateTopic()
   clock_ = raw_node->get_clock();
 }
 
+/**
+ * @brief Handle incoming odom data and update the component state used by its processing loop.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void WaypointTool::odomHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   vehicle_z = odom->pose.pose.position.z;
 }
 
+/**
+ * @brief Publish the operator-selected map pose through this RViz tool.
+ * @param[in] x X value in the representation given by `double x`.
+ * @param[in] y Y value in the representation given by `double y`.
+ * @param[in] theta Unused by this implementation; retained by the declared interface.
+ */
 void WaypointTool::onPoseSet(double x, double y, double theta)
 {
   sensor_msgs::msg::Joy joy;

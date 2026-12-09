@@ -1,3 +1,5 @@
+## @file navigation_contract.py
+# @brief Navigation wire contracts; full point processing belongs to Point-LIO.
 """Navigation wire contracts; full point processing belongs to Point-LIO."""
 import yaml
 import math
@@ -8,6 +10,10 @@ import math
 _SAFE_LOADER = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
 
 
+## @brief Decode the existing R3 wire contract without changing readiness gates.
+# @param payload Serialized locomotion status decoded to qualify readiness and stopped-report
+#   evidence.
+# @return Depending on the accepted/rejected branch: `False`, `_locomotion_ready(...)`.
 def locomotion_ready(payload):
     """Decode the existing R3 wire contract without changing readiness gates."""
     try:
@@ -17,6 +23,11 @@ def locomotion_ready(payload):
     return _locomotion_ready(status)
 
 
+## @brief Require active navigation authority, an enabled output and an unlatched locomotion fault
+#   state.
+# @param status Recorded status rows or mapping used to reconstruct mission evidence.
+# @return True only for active NAV command authority with enabled output and no latched fault;
+#   False for missing/invalid status fields.
 def _locomotion_ready(status):
     try:
         return (status['state'] == 'ACTIVE' and
@@ -27,6 +38,11 @@ def _locomotion_ready(status):
         return False
 
 
+## @brief Validate the exact float32 XYZ/intensity/time point layout consumed by the configured
+#   LiDAR handler.
+# @param msg Original PointCloud2 with the configured XYZ/intensity/time float32 record layout.
+# @return True for the exact bounded float32 XYZ/intensity/time layout accepted by the configured
+#   LiDAR handler; False for any incompatible shape or field record.
 def valid_cloud_layout(msg):
     sizes = {1: 1, 2: 1, 3: 2, 4: 2, 5: 4, 6: 4, 7: 4, 8: 8}
     fields = {field.name: field for field in msg.fields}
@@ -47,6 +63,14 @@ def valid_cloud_layout(msg):
     return all(fields[name].datatype == 7 and fields[name].count == 1 for name in ('x', 'y', 'z', 'intensity', 'time'))
 
 
+## @brief Measured-pose settling additionally requires a fresh R3 zero-command report.
+# @param payload Serialized locomotion status decoded to qualify readiness and stopped-report
+#   evidence.
+# @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+#   checked stamp.
+# @param timeout_s Maximum wait/age in seconds for this explicit operation.
+# @return Result of `_locomotion_stopped(status, now_ns, timeout_s)`. Returns None on the no-value
+#   branch.
 def locomotion_stopped(payload, now_ns, timeout_s):
     """Measured-pose settling additionally requires a fresh R3 zero-command report."""
     try:
@@ -56,6 +80,14 @@ def locomotion_stopped(payload, now_ns, timeout_s):
     return _locomotion_stopped(status, now_ns, timeout_s)
 
 
+## @brief Extract a fresh active NAV zero-command report as host-monotonic seconds, rejecting
+#   invalid evidence.
+# @param status Recorded status rows or mapping used to reconstruct mission evidence.
+# @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+#   checked stamp.
+# @param timeout_s Maximum wait/age in seconds for this explicit operation.
+# @return Original host-monotonic observation time in seconds of a fresh active NAV zero-command
+#   report, or None if the evidence is invalid.
 def _locomotion_stopped(status, now_ns, timeout_s):
     try:
         stamp=status['observed_ns'];command=status['motion_command']
@@ -69,6 +101,14 @@ def _locomotion_stopped(status, now_ns, timeout_s):
     return None
 
 
+## @brief One decode per received status; both original gates use that same sample.
+# @param payload Serialized locomotion status decoded to qualify readiness and stopped-report
+#   evidence.
+# @param now_ns Current comparison timestamp in nanoseconds, in the same clock domain as the
+#   checked stamp.
+# @param timeout_s Maximum wait/age in seconds for this explicit operation.
+# @return Depending on the accepted/rejected branch: `tuple(False, None)`,
+#   `tuple(_locomotion_ready(status), _locomotion_stopped(status, now_ns, timeout_s))`.
 def locomotion_evidence(payload, now_ns, timeout_s):
     """One decode per received status; both original gates use that same sample."""
     try:

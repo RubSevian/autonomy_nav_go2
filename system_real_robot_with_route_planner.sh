@@ -1,4 +1,6 @@
 #!/bin/bash
+## @file system_real_robot_with_route_planner.sh
+# @brief Run the reference real-robot profile with route planning.
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 

@@ -1,3 +1,7 @@
+/**
+ * @file planner_visualizer.cpp
+ * @brief Planner visualizer component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -11,6 +15,10 @@
 /***************************************************************************************/
 
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ */
 void DPVisualizer::Init(const rclcpp::Node::SharedPtr nh) {
     nh_ = nh;
     point_cloud_ptr_ = PointCloudPtr(new pcl::PointCloud<PCLPoint>());
@@ -26,6 +34,14 @@ void DPVisualizer::Init(const rclcpp::Node::SharedPtr nh) {
     marker_set_.clear();
 }
 
+/**
+ * @brief Publish visualization markers for the supplied navigation nodes.
+ * @param[in] node_stack Graph node used as node stack in the connectivity or route calculation.
+ * @param[in] ns Ns text used by this operation.
+ * @param[in] color Color value in the representation given by `const VizColor& color`.
+ * @param[in] scale Scale value in the representation given by `const float scale`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ */
 void DPVisualizer::VizNodes(const NodePtrStack& node_stack, 
                             const std::string& ns,
                             const VizColor& color,
@@ -46,6 +62,14 @@ void DPVisualizer::VizNodes(const NodePtrStack& node_stack,
     marker_set_.insert(node_marker);
 }
 
+/**
+ * @brief Publish the supplied Cartesian point as a visualization marker.
+ * @param[in] point Point exposing `x`, `y`, `z`.
+ * @param[in] ns Ns text used by this operation.
+ * @param[in] color Color value in the representation given by `const VizColor& color`.
+ * @param[in] scale Scale value in the representation given by `const float scale`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ */
 void DPVisualizer::VizPoint3D(const Point3D& point, 
                              const std::string& ns,
                              const VizColor& color,
@@ -61,6 +85,11 @@ void DPVisualizer::VizPoint3D(const Point3D& point,
     marker_set_.insert(node_marker);
 }
 
+/**
+ * @brief Publish the ordered route and its free-navigation classification.
+ * @param[in] global_path Graph node used as global path in the connectivity or route calculation.
+ * @param[in] is_free_nav Whether is free nav is selected for this operation.
+ */
 void DPVisualizer::VizPath(const NodePtrStack& global_path, const bool& is_free_nav) {
     Marker path_marker;
     path_marker.type = Marker::LINE_STRIP;
@@ -74,6 +103,9 @@ void DPVisualizer::VizPath(const NodePtrStack& global_path, const bool& is_free_
     viz_path_pub_->publish(path_marker);
 }
 
+/**
+ * @brief Clear navigation visuals.
+ */
 void DPVisualizer::ClearNavigationVisuals() {
     // /viz_path_topic owns the global route marker.
     Marker path_marker;
@@ -93,6 +125,12 @@ void DPVisualizer::ClearNavigationVisuals() {
     viz_node_pub_->publish(delete_markers);
 }
 
+/**
+ * @brief Visualize the original and extended navigation viewpoint.
+ * @param[in] ori_nav_ptr Ori nav ptr exposing `position`.
+ * @param[in] extend_point Extend point geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void DPVisualizer::VizViewpointExtend(const NavNodePtr& ori_nav_ptr, const Point3D& extend_point) {
     MarkerArray view_extend_marker_array;
     Marker corner_direct_marker, ray_tracing_marker, origin_p_marker, extend_p_marker;
@@ -134,6 +172,13 @@ void DPVisualizer::VizViewpointExtend(const NavNodePtr& ori_nav_ptr, const Point
     viz_view_extend->publish(view_extend_marker_array);
 }
 
+/**
+ * @brief Publish the retained global obstacle-polygon visualization.
+ * @param[in] contour_pairs Contour pairs geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in] unmatched_pairs Unmatched pairs geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void DPVisualizer::VizGlobalPolygons(const std::vector<PointPair>& contour_pairs, const std::vector<PointPair>& unmatched_pairs) {
     MarkerArray poly_marker_array;
     Marker global_contour_marker, unmatched_contour_marker;
@@ -158,6 +203,11 @@ void DPVisualizer::VizGlobalPolygons(const std::vector<PointPair>& contour_pairs
     viz_poly_pub_->publish(poly_marker_array);
 }
 
+/**
+ * @brief Publish contour nodes and their retained connectivity for inspection.
+ * @param[in] contour_graph Graph node used as contour graph in the connectivity or route
+ *   calculation.
+ */
 void DPVisualizer::VizContourGraph(const CTNodeStack& contour_graph) 
 {
     MarkerArray contour_marker_array;
@@ -229,6 +279,10 @@ void DPVisualizer::VizContourGraph(const CTNodeStack& contour_graph)
     viz_contour_pub_->publish(contour_marker_array);
 }
 
+/**
+ * @brief Publish the navigation graph and its retained edges.
+ * @param[in] graph Graph node used as graph in the connectivity or route calculation.
+ */
 void DPVisualizer::VizGraph(const NodePtrStack& graph) {
     visualization_msgs::msg::MarkerArray graph_marker_array;
     visualization_msgs::msg::Marker nav_node_marker, unfinal_node_marker, near_node_marker, covered_node_marker, internav_node_marker, frontier_node_marker,
@@ -403,6 +457,17 @@ void DPVisualizer::VizGraph(const NodePtrStack& graph) {
     viz_graph_pub_->publish(graph_marker_array);
 }
 
+/**
+ * @brief Publish occupied and neighboring map-cell visualizations.
+ * @param[in] neighbor_centers Neighbor centers geometry in the coordinate system of the other
+ *   supplied geometry values.
+ * @param[in] occupancy_centers Occupancy centers geometry in the coordinate system of the other
+ *   supplied geometry values.
+ * @param[in] ceil_length Ceil length value in the representation given by `const float&
+ *   ceil_length`.
+ * @param[in] ceil_height Ceil height value in the representation given by `const float&
+ *   ceil_height`.
+ */
 void DPVisualizer::VizMapGrids(const PointStack& neighbor_centers, const PointStack& occupancy_centers,
                                const float& ceil_length, const float& ceil_height)
 {
@@ -429,6 +494,17 @@ void DPVisualizer::VizMapGrids(const PointStack& neighbor_centers, const PointSt
     viz_map_pub_->publish(map_grid_marker_array);
 }
 
+/**
+ * @brief Replace the configured marker.
+ * @param[in] nh ROS node handle used to create the component interfaces and load its parameters.
+ * @param[in] color Color value in the representation given by `const VizColor& color`.
+ * @param[in] ns Ns text used by this operation.
+ * @param[in] scale Scale exposing `x`, `y`, `z`.
+ * @param[in] alpha Alpha value in the representation given by `const float& alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `header`, `id`, `ns`, `action`, `scale`.
+ * @param[in] scale_ratio Scale ratio value in the representation given by `const float&
+ *   scale_ratio`.
+ */
 void DPVisualizer::SetMarker(const rclcpp::Node::SharedPtr nh,
                              const VizColor& color, 
                              const std::string& ns,
@@ -454,6 +530,11 @@ void DPVisualizer::SetMarker(const rclcpp::Node::SharedPtr nh,
 }
 
 
+/**
+ * @brief Publish a point-cloud visualization through the supplied publisher.
+ * @param[in] viz_pub Viz pub exposing `publish`.
+ * @param[in] pc Pc geometry in the coordinate system of the other supplied geometry values.
+ */
 void DPVisualizer::VizPointCloud(const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr viz_pub, 
                                  const PointCloudPtr& pc) 
 {
@@ -464,6 +545,12 @@ void DPVisualizer::VizPointCloud(const rclcpp::Publisher<sensor_msgs::msg::Point
     viz_pub->publish(msg_pc);
 }
 
+/**
+ * @brief Replace the configured color.
+ * @param[in] color Color value checked against `VizColor`.
+ * @param[in] alpha Alpha value in the representation given by `const float& alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `color`.
+ */
 void DPVisualizer::SetColor(const VizColor& color, 
                             const float& alpha, 
                             visualization_msgs::msg::Marker& scan_marker)

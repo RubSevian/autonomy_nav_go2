@@ -1,3 +1,5 @@
+## @file test_localization_buffer.py
+# @brief Native Jazzy TF buffer regression, with no ROS node, DDS or publishers.
 """Native Jazzy TF buffer regression, with no ROS node, DDS or publishers."""
 import json
 from pathlib import Path
@@ -15,6 +17,10 @@ from nav_msgs.msg import Odometry
 from contextlib import nullcontext
 
 
+## @brief Convert an original pose sample into an equivalently stamped TF message.
+# @param pose Object exposing `stamp_ns`, `frame`, `child`, `position`, `quaternion` used by this
+#   operation.
+# @return `msg`.
 def transform(pose):
     msg = TransformStamped()
     msg.header.stamp = Time(nanoseconds=pose.stamp_ns).to_msg()
@@ -25,7 +31,9 @@ def transform(pose):
     return msg
 
 
+## @brief Group the localization buffer regression cases and their isolated fixtures.
 class BufferTest(unittest.TestCase):
+    ## @brief Verify odometry admission uses two second tf deadline.
     def test_odometry_admission_uses_two_second_tf_deadline(self):
         # Real callback without a Node, DDS or outputs. A 1.0005 s packet in
         # the physical capture cleared all pairs under the old 1 s sensor gate.
@@ -47,6 +55,10 @@ class BufferTest(unittest.TestCase):
                 self.assertEqual(NavigationBridge.header_valid(state,msg),0<=age<=1.)
                 self.assertEqual(msg.header.stamp.sec*10**9+msg.header.stamp.nanosec,stamp)
 
+    ## @brief Build paired localization histories and a static frame chain resolving the sensor to
+    #   vehicle offset.
+    # @return Tuple containing `pairing`, `buffer`, `lambda o, t:
+    #   NavigationBridge.resolve_vehicle(state, o, t)`.
     def setup_pairing(self):
         pairing = LocalizationPairing(PairingConfig())
         buffer = LocalizationBuffer(pairing)
@@ -58,6 +70,7 @@ class BufferTest(unittest.TestCase):
         state = SimpleNamespace(tf_buffer=buffer, pairing=pairing)
         return pairing, buffer, lambda o, t: NavigationBridge.resolve_vehicle(state, o, t)
 
+    ## @brief Verify captured revisions through actual buffer.
     def test_captured_revisions_through_actual_buffer(self):
         pairing, buffer, resolve = self.setup_pairing()
         rows = json.loads((Path(__file__).parent / 'data/tf_duplicate_revisions.json').read_text())['messages']
@@ -79,6 +92,7 @@ class BufferTest(unittest.TestCase):
                                Time(nanoseconds=rows[1]['stamp'])).transform.translation, axis)
                                for axis in ('x', 'y', 'z')))
 
+    ## @brief Verify new tf before odom retains verified vehicle pose.
     def test_new_tf_before_odom_retains_verified_vehicle_pose(self):
         pairing, buffer, resolve = self.setup_pairing()
         pose = PoseSample(10_000_000_000, 'camera_init', 'aft_mapped',
@@ -93,6 +107,7 @@ class BufferTest(unittest.TestCase):
         pairing.observe_odom(revised)
         self.assertEqual(pairing.select(10_080_000_000, resolve).vehicle.position, (1.7, 0., 0.))
 
+    ## @brief Verify whole chain uses selected stamp and never latest.
     def test_whole_chain_uses_selected_stamp_and_never_latest(self):
         pairing, buffer, resolve = self.setup_pairing()
         old = PoseSample(10_000_000_000, 'camera_init', 'aft_mapped',
@@ -103,6 +118,15 @@ class BufferTest(unittest.TestCase):
         buffer.set_transform(transform(newer), 'test')  # no matching new odom yet
         calls = []
         original = buffer.lookup_transform
+        ## @brief Record the exact TF lookup stamp before forwarding to the original same-time
+        #   lookup.
+        # @param target Target value/pose in the frame and model order declared by this operation.
+        # @param source Value supplied to `original`.
+        # @param stamp Original source timestamp or fixture stamp in the same units as its paired
+        #   samples.
+        # @param args Positional arguments forwarded to original.
+        # @param kwargs Keyword arguments forwarded to original.
+        # @return Result of `original(target, source, stamp, *args, **kwargs)`.
         def lookup(target, source, stamp, *args, **kwargs):
             calls.append(stamp.nanoseconds)
             return original(target, source, stamp, *args, **kwargs)
@@ -112,6 +136,7 @@ class BufferTest(unittest.TestCase):
         self.assertEqual(calls, [old.stamp_ns, old.stamp_ns])
         self.assertEqual(pair.vehicle.stamp_ns, old.stamp_ns)
 
+    ## @brief Verify missing static chain reports reason.
     def test_missing_static_chain_reports_reason(self):
         pairing = LocalizationPairing(PairingConfig())
         buffer = LocalizationBuffer(pairing)

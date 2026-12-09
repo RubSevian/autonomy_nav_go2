@@ -1,3 +1,5 @@
+## @file test_ros_startup.py
+# @brief Construct the real Jazzy node on an isolated DDS domain, without spinning.
 """Construct the real Jazzy node on an isolated DDS domain, without spinning.
 
 No timers execute, no messages are published and no hardware nodes are started.
@@ -20,7 +22,12 @@ sys.path.insert(0, str(PACKAGE / 'scripts'))
 from go2_navigation_bridge import NavigationBridge
 
 
+## @brief Group the ros startup regression cases and their isolated fixtures.
 class RosStartupTest(unittest.TestCase):
+    ## @brief Capture bridge parameters derived by the real launch function for the requested stage.
+    # @param stage Explicit navigation launch stage whose derived bridge parameters are captured.
+    # @return Result of `next((node['parameters'][0] for node in captured if node['executable'] ==
+    #   'go2_navigation_bridge.py'))`.
     def parameters(self, stage):
         spec = importlib.util.spec_from_file_location(
             'startup_nav_launch', PACKAGE / 'launch/real_navigation.launch.py')
@@ -49,10 +56,18 @@ class RosStartupTest(unittest.TestCase):
         return next(node['parameters'][0] for node in captured
                     if node['executable'] == 'go2_navigation_bridge.py')
 
+    ## @brief Construct an isolated bridge and check resolved parameter immutability and readiness
+    #   transport setup.
+    # @param parameters Object exposing `items` used by this operation.
     def construct(self, parameters):
         created = []
         original_init = Node.__init__
 
+        ## @brief Construct a ROS node through its original initializer and track it for guaranteed
+        #   cleanup.
+        # @param node Existing passive ROS node on which thermal/state subscriptions are created.
+        # @param args Positional arguments forwarded to original_init.
+        # @param kwargs Keyword arguments forwarded to original_init.
         def remember(node, *args, **kwargs):
             original_init(node, *args, **kwargs)
             created.append(node)
@@ -81,11 +96,13 @@ class RosStartupTest(unittest.TestCase):
                         Node.destroy_node(node)
                 rclpy.try_shutdown()
 
+    ## @brief Verify actual constructor accepts every launch stage.
     def test_actual_constructor_accepts_every_launch_stage(self):
         for stage in ('command_test', 'localization', 'local', 'far'):
             with self.subTest(stage=stage):
                 self.construct(self.parameters(stage))
 
+    ## @brief Verify missing settings fail with parameter name.
     def test_missing_settings_fail_with_parameter_name(self):
         for name in ('input_mode', 'local_route', 'command_timeout_s'):
             parameters = self.parameters('far')
@@ -94,6 +111,7 @@ class RosStartupTest(unittest.TestCase):
                     ValueError, 'Missing configured NAV parameter: ' + name):
                 self.construct(parameters)
 
+    ## @brief Verify wrong parameter type fails.
     def test_wrong_parameter_type_fails(self):
         parameters = self.parameters('far')
         parameters['local_route'] = 'false'

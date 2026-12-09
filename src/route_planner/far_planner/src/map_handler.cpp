@@ -1,3 +1,7 @@
+/**
+ * @file map_handler.cpp
+ * @brief Map handler component implementation and executable support.
+ */
 /*
  * FAR Planner
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -10,6 +14,10 @@
 
 /***************************************************************************************/
 
+/**
+ * @brief ************************************************************************************.
+ * @param[in] params Params value in the representation given by `const MapHandlerParams& params`.
+ */
 void MapHandler::Init(const MapHandlerParams& params) {
     map_params_ = params;
     const int row_num = std::ceil(map_params_.grid_max_length / map_params_.cell_length);
@@ -64,6 +72,9 @@ void MapHandler::Init(const MapHandlerParams& params) {
     kdtree_terrain_clould_->setSortedResults(false);
 }
 
+/**
+ * @brief Reset grip map cloud.
+ */
 void MapHandler::ResetGripMapCloud() {
     const int n_cell = world_obs_cloud_grid_->GetCellNumber();
     for (int i=0; i<n_cell; i++) {
@@ -78,6 +89,10 @@ void MapHandler::ResetGripMapCloud() {
     std::fill(terrain_grid_traverse_list_.begin(), terrain_grid_traverse_list_.end(), 0);
 }
 
+/**
+ * @brief Clear obs cell through position.
+ * @param[in] point Point exposing `x`, `y`, `z`.
+ */
 void MapHandler::ClearObsCellThroughPosition(const Point3D& point) {
     const Eigen::Vector3i psub = world_obs_cloud_grid_->Pos2Sub(point.x, point.y, point.z);
     std::vector<Eigen::Vector3i> ray_subs;
@@ -97,6 +112,14 @@ void MapHandler::ClearObsCellThroughPosition(const Point3D& point) {
     }
 }
 
+/**
+ * @brief Read the current cloud of point.
+ * @param[in] center Center exposing `x`, `y`, `z`.
+ * @param[in] cloudOut Cloud out geometry in the coordinate system of the other supplied geometry
+ *   values.
+ * @param[in] type Type point cloud used by this filtering or geometry operation.
+ * @param[in] is_large Whether is large is selected for this operation.
+ */
 void MapHandler::GetCloudOfPoint(const Point3D& center, 
                                  const PointCloudPtr& cloudOut,
                                  const CloudType& type,
@@ -126,6 +149,10 @@ void MapHandler::GetCloudOfPoint(const Point3D& center,
 }
 
 
+/**
+ * @brief Replace the configured map origin.
+ * @param[in] ori_robot_pos Ori robot pos exposing `x`, `y`, `z`.
+ */
 void MapHandler::SetMapOrigin(const Point3D& ori_robot_pos) {
     Point3D map_origin;
     const Eigen::Vector3i dim = world_obs_cloud_grid_->GetSize();
@@ -139,6 +166,10 @@ void MapHandler::SetMapOrigin(const Point3D& ori_robot_pos) {
     if (FARUtil::IsDebug) std::cout << "MH: Global Cloud Map Grid Initialized." << std::endl;
 }
 
+/**
+ * @brief Update robot position.
+ * @param[in] odom_pos Odom pos exposing `x`, `y`, `z`.
+ */
 void MapHandler::UpdateRobotPosition(const Point3D& odom_pos) {
     if (!is_init_) this->SetMapOrigin(odom_pos);
     robot_cell_sub_ = world_obs_cloud_grid_->Pos2Sub(Eigen::Vector3d(odom_pos.x, odom_pos.y, odom_pos.z));
@@ -169,6 +200,10 @@ void MapHandler::UpdateRobotPosition(const Point3D& odom_pos) {
     this->SetTerrainHeightGridOrigin(odom_pos);
 }
 
+/**
+ * @brief Replace the configured terrain height grid origin.
+ * @param[in] robot_pos Robot pos exposing `x`, `y`.
+ */
 void MapHandler::SetTerrainHeightGridOrigin(const Point3D& robot_pos) {
     // update terrain height grid center
     const Eigen::Vector3d res = terrain_height_grid_->GetResolution();
@@ -180,6 +215,11 @@ void MapHandler::SetTerrainHeightGridOrigin(const Point3D& robot_pos) {
     terrain_height_grid_->SetOrigin(grid_origin);
 }
 
+/**
+ * @brief Read the current surround obs cloud.
+ * @param[in] obsCloudOut Obs cloud out geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void MapHandler::GetSurroundObsCloud(const PointCloudPtr& obsCloudOut) {
     if (!is_init_) return;
     obsCloudOut->clear();
@@ -189,6 +229,11 @@ void MapHandler::GetSurroundObsCloud(const PointCloudPtr& obsCloudOut) {
     }
 }
 
+/**
+ * @brief Read the current surround free cloud.
+ * @param[in] freeCloudOut Free cloud out geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void MapHandler::GetSurroundFreeCloud(const PointCloudPtr& freeCloudOut) {
     if (!is_init_) return;
     freeCloudOut->clear();
@@ -198,6 +243,10 @@ void MapHandler::GetSurroundFreeCloud(const PointCloudPtr& freeCloudOut) {
     }
 }
 
+/**
+ * @brief Update obs cloud grid.
+ * @param[in] obsCloudInOut Obs cloud in out exposing `points`.
+ */
 void MapHandler::UpdateObsCloudGrid(const PointCloudPtr& obsCloudInOut) {
     if (!is_init_ || obsCloudInOut->empty()) return;
     std::fill(util_obs_modified_list_.begin(), util_obs_modified_list_.end(), 0);
@@ -220,6 +269,10 @@ void MapHandler::UpdateObsCloudGrid(const PointCloudPtr& obsCloudInOut) {
     }
 }
 
+/**
+ * @brief Update free cloud grid.
+ * @param[in] freeCloudIn Free cloud in exposing `points`.
+ */
 void MapHandler::UpdateFreeCloudGrid(const PointCloudPtr& freeCloudIn){
     if (!is_init_ || freeCloudIn->empty()) return;
     std::fill(util_free_modified_list_.begin(), util_free_modified_list_.end(), 0);
@@ -237,6 +290,15 @@ void MapHandler::UpdateFreeCloudGrid(const PointCloudPtr& freeCloudIn){
     }
 }
 
+/**
+ * @brief Estimate terrain height beneath the supplied point and report whether it matched terrain
+ *   evidence.
+ * @param[in] p P exposing `x`, `y`, `z`.
+ * @param[out] is_matched Output flag set true when the radius search finds terrain samples,
+ *   otherwise false.
+ * @param[in] is_search Whether is search is selected for this operation.
+ * @return The `float` result computed from the accepted input values.
+ */
 float MapHandler::TerrainHeightOfPoint(const Point3D& p, bool& is_matched, const bool& is_search) {
     is_matched = false;
     const Eigen::Vector3i sub = terrain_height_grid_->Pos2Sub(Eigen::Vector3d(p.x, p.y, 0.0f));
@@ -255,6 +317,12 @@ float MapHandler::TerrainHeightOfPoint(const Point3D& p, bool& is_matched, const
     return p.z; 
 }
 
+/**
+ * @brief Find the nearest retained terrain-height association for a navigation point.
+ * @param[in] point Point exposing `z`, `x`, `y`.
+ * @param[in,out] is_associated Whether is associated is selected for this operation.
+ * @return The `float` result computed from the accepted input values.
+ */
 float MapHandler::NearestTerrainHeightofNavPoint(const Point3D& point, bool& is_associated) {
     const float p_th = point.z-FARUtil::vehicle_height;
     const Eigen::Vector3i ori_sub = world_free_cloud_grid_->Pos2Sub(Eigen::Vector3d(point.x, point.y, p_th));
@@ -306,6 +374,12 @@ float MapHandler::NearestTerrainHeightofNavPoint(const Point3D& point, bool& is_
 }
 
 
+/**
+ * @brief Check whether nav point on terrain neighbor holds for the supplied state.
+ * @param[in] point Point exposing `z`, `x`, `y`.
+ * @param[in] is_extend Whether is extend is selected for this operation.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool MapHandler::IsNavPointOnTerrainNeighbor(const Point3D& point, const bool& is_extend) {
     const float h = point.z - FARUtil::vehicle_height; 
     const Eigen::Vector3i sub = world_obs_cloud_grid_->Pos2Sub(Eigen::Vector3d(point.x, point.y, h));
@@ -321,6 +395,10 @@ bool MapHandler::IsNavPointOnTerrainNeighbor(const Point3D& point, const bool& i
 }
 
 
+/**
+ * @brief Associate navigation-node heights with the retained terrain estimate.
+ * @param[in] nodes Graph node used as nodes in the connectivity or route calculation.
+ */
 void MapHandler::AdjustNodesHeight(const NodePtrStack& nodes) {
     if (nodes.empty()) return;
     for (const auto& node_ptr : nodes) {
@@ -341,6 +419,10 @@ void MapHandler::AdjustNodesHeight(const NodePtrStack& nodes) {
     }
 }
 
+/**
+ * @brief Associate contour-node heights with the retained terrain estimate.
+ * @param[in] ctnodes Graph node used as ctnodes in the connectivity or route calculation.
+ */
 void MapHandler::AdjustCTNodeHeight(const CTNodeStack& ctnodes) {
     if (ctnodes.empty()) return;
     const float H_MAX = FARUtil::robot_pos.z + FARUtil::kTolerZ;
@@ -359,6 +441,11 @@ void MapHandler::AdjustCTNodeHeight(const CTNodeStack& ctnodes) {
     }
 }
 
+/**
+ * @brief Collect neighboring obstacle cells together with their terrain associations.
+ * @param[in,out] neighbor_obs Neighbor obs exposing `insert`.
+ * @param[in,out] extend_terrain_obs Extend terrain obs exposing `insert`.
+ */
 void MapHandler::ObsNeighborCloudWithTerrain(std::unordered_set<int>& neighbor_obs, std::unordered_set<int>& extend_terrain_obs) {
     std::unordered_set<int> neighbor_copy = neighbor_obs;
     neighbor_obs.clear();
@@ -388,6 +475,13 @@ void MapHandler::ObsNeighborCloudWithTerrain(std::unordered_set<int>& neighbor_o
     }
 }
 
+/**
+ * @brief Update terrain height grid.
+ * @param[in] freeCloudIn Free cloud in geometry in the coordinate system of the other supplied
+ *   geometry values.
+ * @param[in] terrainHeightOut Terrain height out geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void MapHandler::UpdateTerrainHeightGrid(const PointCloudPtr& freeCloudIn, const PointCloudPtr& terrainHeightOut) {
     if (freeCloudIn->empty()) return;
     PointCloudPtr copy_free_ptr(new pcl::PointCloud<PCLPoint>());
@@ -421,6 +515,10 @@ void MapHandler::UpdateTerrainHeightGrid(const PointCloudPtr& freeCloudIn, const
     this->ObsNeighborCloudWithTerrain(neighbor_obs_indices_, extend_obs_indices_);
 }
 
+/**
+ * @brief Classify retained terrain cells for the planner traversability representation.
+ * @param[in] terrainHeightOut Terrain height out exposing `points`.
+ */
 void MapHandler::TraversableAnalysis(const PointCloudPtr& terrainHeightOut) {
     const Eigen::Vector3i robot_sub = terrain_height_grid_->Pos2Sub(Eigen::Vector3d(FARUtil::robot_pos.x, 
                                                                                     FARUtil::robot_pos.y, 0.0f));
@@ -504,6 +602,11 @@ void MapHandler::TraversableAnalysis(const PointCloudPtr& terrainHeightOut) {
 }
 
 
+/**
+ * @brief Read the current neighbor ceils centers.
+ * @param[in,out] neighbor_centers Neighbor centers geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void MapHandler::GetNeighborCeilsCenters(PointStack& neighbor_centers) {
     if (!is_init_) return;
     neighbor_centers.clear();
@@ -514,6 +617,11 @@ void MapHandler::GetNeighborCeilsCenters(PointStack& neighbor_centers) {
     }
 }
 
+/**
+ * @brief Read the current occupancy ceils centers.
+ * @param[in,out] occupancy_centers Occupancy centers geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void MapHandler::GetOccupancyCeilsCenters(PointStack& occupancy_centers) {
     if (!is_init_) return;
     occupancy_centers.clear();
@@ -525,6 +633,10 @@ void MapHandler::GetOccupancyCeilsCenters(PointStack& occupancy_centers) {
     }
 }
 
+/**
+ * @brief Remove obs cloud from grid.
+ * @param[in] obsCloud Obs cloud exposing `points`.
+ */
 void MapHandler::RemoveObsCloudFromGrid(const PointCloudPtr& obsCloud) {
     std::fill(util_remove_check_list_.begin(), util_remove_check_list_.end(), 0);
     for (const auto& point : obsCloud->points) {

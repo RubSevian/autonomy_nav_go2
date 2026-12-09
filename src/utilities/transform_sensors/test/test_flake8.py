@@ -1,3 +1,5 @@
+## @file test_flake8.py
+# @brief Exercise offline regressions for flake8.
 # Copyright 2017 Open Source Robotics Foundation, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +18,7 @@ from ament_flake8.main import main_with_errors
 import pytest
 
 
+## @brief Verify flake8.
 @pytest.mark.flake8
 @pytest.mark.linter
 def test_flake8():

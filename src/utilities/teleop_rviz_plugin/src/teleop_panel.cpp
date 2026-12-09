@@ -1,3 +1,7 @@
+/**
+ * @file teleop_panel.cpp
+ * @brief Teleop panel component implementation and executable support.
+ */
 #include "drive_widget.h"
 #include "teleop_panel.h"
 // #include 
@@ -6,6 +10,10 @@
 namespace teleop_rviz_plugin
 {
 
+/**
+ * @brief Construct TeleopPanel from the supplied dependencies and initial configuration.
+ * @param parent Unused by this implementation; retained by the declared interface.
+ */
 TeleopPanel::TeleopPanel( QWidget* parent )
   : rviz_common::Panel( parent )
   , linear_velocity_( 0 )
@@ -35,6 +43,9 @@ TeleopPanel::TeleopPanel( QWidget* parent )
   drive_widget_->setEnabled( true );
 }
 
+/**
+ * @brief Handle the first operator-panel button action.
+ */
 void TeleopPanel::pressButton1()
 {
   if (rclcpp::ok() && velocity_publisher_->get_subscription_count() > 0)
@@ -68,6 +79,12 @@ void TeleopPanel::pressButton1()
   }
 }
 
+/**
+ * @brief Replace the configured vel.
+ * @param[in] lin Lin value in the representation given by `float lin`.
+ * @param[in] ang Ang value in the representation given by `float ang`.
+ * @param[in] pre Whether pre is selected for this operation.
+ */
 void TeleopPanel::setVel(float lin, float ang, bool pre)
 {
   linear_velocity_ = lin;
@@ -75,6 +92,9 @@ void TeleopPanel::setVel(float lin, float ang, bool pre)
   mouse_pressed_ = pre;
 }
 
+/**
+ * @brief Publish the current operator velocity request.
+ */
 void TeleopPanel::sendVel()
 {
   if (rclcpp::ok() && velocity_publisher_->get_subscription_count() > 0 && (mouse_pressed_ || mouse_pressed_sent_))

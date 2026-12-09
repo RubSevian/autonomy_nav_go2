@@ -1,3 +1,7 @@
+/**
+ * @file terrainAnalysisExt.cpp
+ * @brief Terrain analysis ext component implementation and executable support.
+ */
 #include <math.h>
 #include <pcl/filters/voxel_grid.h>
 #include <pcl/kdtree/kdtree_flann.h>
@@ -98,6 +102,10 @@ pcl::VoxelGrid<pcl::PointXYZI> downSizeFilter;
 pcl::KdTreeFLANN<pcl::PointXYZI> kdtree;
 
 // state estimation callback function
+/**
+ * @brief state estimation callback function.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   double roll, pitch, yaw;
@@ -114,6 +122,10 @@ void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 }
 
 // registered laser scan callback function
+/**
+ * @brief registered laser scan callback function.
+ * @param[in] laserCloud2 Laser cloud2 exposing `header`.
+ */
 void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laserCloud2)
 {
   laserCloudTime = rclcpp::Time(laserCloud2->header.stamp).seconds();
@@ -154,6 +166,11 @@ void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laser
 }
 
 // local terrain cloud callback function
+/**
+ * @brief local terrain cloud callback function.
+ * @param[in] terrainCloudLocal2 Terrain cloud local2 geometry in the coordinate system of the other
+ *   supplied geometry values.
+ */
 void terrainCloudLocalHandler(
   const sensor_msgs::msg::PointCloud2::ConstSharedPtr terrainCloudLocal2)
 {
@@ -162,6 +179,10 @@ void terrainCloudLocalHandler(
 }
 
 // joystick callback function
+/**
+ * @brief joystick callback function.
+ * @param[in] joy Joy exposing `buttons`.
+ */
 void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 {
   if (joy->buttons[5] > 0.5) {
@@ -170,12 +191,24 @@ void joystickHandler(const sensor_msgs::msg::Joy::ConstSharedPtr joy)
 }
 
 // cloud clearing callback function
+/**
+ * @brief cloud clearing callback function.
+ * @param[in] dis Dis value in the representation given by `const
+ *   std_msgs::msg::Float32::ConstSharedPtr dis`.
+ */
 void clearingHandler(const std_msgs::msg::Float32::ConstSharedPtr dis)
 {
   clearingDis = dis->data;
   clearingCloud = true;
 }
 
+/**
+ * @brief Run the terrain analysis ext executable using its command-line and configuration inputs.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char ** argv)
 {
   string worldFrame = "map";

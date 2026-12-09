@@ -1,4 +1,6 @@
 #!/usr/bin/python3
+## @file realTimePlot.py
+# @brief Render the recorded real Time Plot diagnostic series.
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -29,6 +31,8 @@ run_time_list = np.array([])
 explored_volume_list = np.array([])
 traveling_distance_list = np.array([])
 
+## @brief Update elapsed-time input and remember its initial value for plot-axis limits.
+# @param msg Original elapsed-duration scalar message used for the live plot's time axis.
 def timeDurationCallback(msg):
     global time_duration, start_time_duration, first_iteration
     time_duration = msg.data
@@ -36,20 +40,29 @@ def timeDurationCallback(msg):
         start_time_duration = time_duration
         first_iteration = 'False'
 
+## @brief Retain the latest planner runtime scalar for plotting.
+# @param msg Original runtime scalar message used by the live planner plot.
 def runTimeCallback(msg):
     global run_time
     run_time = msg.data
 
+## @brief Retain the latest explored-volume scalar for plotting.
+# @param msg Original explored-volume scalar message used by the live planner plot.
 def exploredVolumeCallback(msg):
     global explored_volume
     explored_volume = msg.data
 
+## @brief Retain the latest traveled-distance scalar for plotting.
+# @param msg Original traveled-distance scalar message used by the live planner plot.
 def travelingDistanceCallback(msg):
     global traveling_distance
     traveling_distance = msg.data
 
+## @brief Subscribe to planner statistics and refresh live runtime, distance and explored-volume
+#   plots.
 class Listener(Node):
 
+    ## @brief Create live planner-statistics plots and their passive subscriptions/timer.
     def __init__(self):
         global time_duration, start_time_duration, explored_volume, traveling_distance, run_time, max_explored_volume, max_traveling_diatance, max_run_time, time_list1, time_list2, time_list3, run_time_list, explored_volume_list, traveling_distance_list
         super().__init__('realTimePlot')
@@ -103,6 +116,9 @@ class Listener(Node):
         timer_period = 0.01  # 100hz 
         self.timer = self.create_timer(timer_period, self.plot_callback)
 
+    ## @brief Subsample received statistics and periodically refresh runtime, volume and distance
+    #   plots.
+    # @details Updates stored `count`.
     def plot_callback(self):
         global time_duration, start_time_duration, explored_volume, traveling_distance, run_time, max_explored_volume, max_traveling_diatance, max_run_time, time_list1, time_list2, time_list3, run_time_list, explored_volume_list, traveling_distance_list
         self.count = self.count + 1
@@ -139,6 +155,8 @@ class Listener(Node):
             self.fig.canvas.draw()
             plt.pause(0.01)
 
+## @brief Spin the passive planner-statistics plotter and close its node/context on exit.
+# @param args Optional command-line argument list passed to rclpy initialization.
 def main(args=None):
     rclpy.init(args=args)
 

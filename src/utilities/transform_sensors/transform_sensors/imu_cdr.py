@@ -1,3 +1,5 @@
+## @file imu_cdr.py
+# @brief Verified Imu CDR projection/encoding; ROS decoding is the fallback.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -33,7 +35,9 @@ from rclpy.serialization import serialize_message
 from sensor_msgs.msg import Imu
 
 
+## @brief Project the supported raw IMU CDR layout and preserve source field values.
 class ImuCdr:
+    ## @brief Verify the installed IMU wire schema and prepare a serializer-checked output template.
     def __init__(self):
         self.projected = self.decoded = 0
         self.template = None
@@ -108,6 +112,9 @@ class ImuCdr:
         template[end_string:start] = bytes(start - end_string)
         self.template, self.output_start = bytes(template), start
 
+    ## @brief Validate the CDR envelope and locate the supported IMU field layout.
+    # @param data Original serialized IMU CDR bytes whose supported layout offsets are checked.
+    # @return `start if len(data) == start + 296 else None`. Returns None on the no-value branch.
     @staticmethod
     def _start(data):
         if len(data) < 20 or data[:4] != b'\x00\x01\x00\x00':
@@ -122,6 +129,16 @@ class ImuCdr:
         start = 4 + ((16 + size - 4 + 7) // 8) * 8
         return start if len(data) == start + 296 else None
 
+    ## @brief Project original IMU stamp, orientation, angular velocity and acceleration values.
+    # @param data Original serialized IMU CDR bytes projected when supported, otherwise decoded by
+    #   ROS serialization.
+    # @return Depending on the accepted/rejected branch: `tuple(sec, nsec,
+    #   struct.unpack_from('<4d', data, start), struct.unpack_from('<3d', data, start + 104),
+    #   struct.unpack_from('<3d', data, start + 200))`, `tuple(msg.header.stamp.sec,
+    #   msg.header.stamp.nanosec, (msg.orientation.x, msg.orientation.y, msg.orientation.z,
+    #   msg.orientation.w), (msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z),
+    #   (msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z))`.
+    # @details Updates stored `projected`, `decoded`.
     def read(self, data):
         start = (
             self._start(data) if self.template is not None and isinstance(data, bytes) else None
@@ -146,6 +163,14 @@ class ImuCdr:
             (msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z),
         )
 
+    ## @brief Encode the mapped stamp and transformed IMU fields in the supported CDR layout.
+    # @param mapped_ns Mapped acquisition timestamp in nanoseconds retained in the output header.
+    # @param orientation Original/transformed XYZW IMU quaternion components.
+    # @param angular Original/transformed three-axis angular velocity in radians per second.
+    # @param acceleration Original/transformed three-axis linear acceleration in metres per second
+    #   squared.
+    # @return Result of `bytes(data)`.
+    # @throws RuntimeError Raised with `'Verified Imu CDR layout unavailable'`.
     def encode(self, mapped_ns, orientation, angular, acceleration):
         if self.template is None:
             raise RuntimeError('Verified Imu CDR layout unavailable')
@@ -157,6 +182,8 @@ class ImuCdr:
         struct.pack_into('<3d', data, self.output_start + 200, *acceleration)
         return bytes(data)
 
+    ## @brief Describe decoder counts and rejected layout diagnostics.
+    # @return Mapping containing `verified`, `projected`, `ros_decoded`.
     def status(self):
         return {
             'verified': self.template is not None,

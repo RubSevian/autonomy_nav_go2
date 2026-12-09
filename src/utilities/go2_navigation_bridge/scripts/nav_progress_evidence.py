@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_progress_evidence.py
+# @brief Offline evidence for progress-detector calibration; never labels a robot stationary.
 """Offline evidence for progress-detector calibration; never labels a robot stationary.
 
 Window residuals compare the same EKF's pose and velocity, not ground truth.
@@ -14,6 +16,9 @@ import yaml
 from nav_motion_analyze import rotation, vehicle_velocity
 
 
+## @brief Describe the supplied measurements with bounded aggregate statistics.
+# @param values Numeric measurement sequence summarized after finite-value filtering.
+# @return Mapping containing `samples`.
 def summary(values):
     a = np.asarray(values, dtype=float)
     return dict(samples=len(a), **({} if not len(a) else {
@@ -21,6 +26,17 @@ def summary(values):
         'p99': float(np.quantile(a, .99)), 'max': float(np.max(a))}))
 
 
+## @brief Compare time-matched velocity and pose displacement evidence over bounded windows without
+#   claiming ground truth.
+# @param capture Directory containing the recorded profile, odometry, velocity and diagnostic
+#   evidence.
+# @param windows Explicit durations in seconds over which displacement evidence is evaluated.
+# @return Depending on the accepted/rejected branch: `report`.
+# @throws ValueError Raised with the explicit error branch.
+# @throws ValueError Raised with `'pose_contract'`.
+# @throws ValueError Raised with `'nonfinite_pose'`.
+# @throws ValueError Raised with `'pose_age_over_250ms_or_future'`.
+# @throws ValueError Raised with `'clock_pair_over_2ms'`.
 def analyze(capture, windows=(.25, .5, 1.)):
     capture = Path(capture)
     profile = yaml.safe_load((capture/'navigation_profile.yaml').read_text())

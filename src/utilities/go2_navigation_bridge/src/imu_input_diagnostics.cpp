@@ -1,3 +1,7 @@
+/**
+ * @file imu_input_diagnostics.cpp
+ * @brief Imu input diagnostics component implementation and executable support.
+ */
 // Optional subscriber-only timing observer. No command publishers or clients.
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
@@ -10,14 +14,27 @@
 #include <cmath>
 #include <algorithm>
 
+/**
+ * @brief Read the host monotonic clock in nanoseconds.
+ * @return The result of `int64_t(t.tv_sec) * 1000000000 + t.tv_nsec`.
+ * @throws std::runtime_error when its explicit validation or runtime guard fails.
+ */
 static int64_t mono_ns() {
   timespec t{};
   if (clock_gettime(CLOCK_MONOTONIC, &t)) throw std::runtime_error("monotonic clock");
   return int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
 }
 
+/**
+ * @brief Imu input diagnostics state and value representation used by this component.
+ */
 class ImuInputDiagnostics final : public rclcpp::Node {
  public:
+  /**
+   * @brief Construct ImuInputDiagnostics from the supplied dependencies and initial configuration.
+   * @param[in] options Unused by this implementation; retained by the declared interface.
+   * @throws std::runtime_error when its explicit validation or runtime guard fails.
+   */
   explicit ImuInputDiagnostics(const rclcpp::NodeOptions &options)
       : Node("imu_input_diagnostics", options) {
     auto topic = declare_parameter<std::string>("raw_imu_topic", "/utlidar/imu");
@@ -59,7 +76,13 @@ class ImuInputDiagnostics final : public rclcpp::Node {
   }
 
  private:
+  /**
+   * @brief Bucket state and value representation used by this component.
+   */
   struct Bucket {int64_t second = -1; uint64_t count = 0;};
+  /**
+   * @brief Publish or write the currently accumulated diagnostics.
+   */
   void report() {
     const auto now = mono_ns();
     std::cout << "IMU_INPUT_DIAGNOSTICS {\"snapshot_mono_ns\":" << now
@@ -106,6 +129,14 @@ class ImuInputDiagnostics final : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
+/**
+ * @brief Initialize this executable and run the ImuInputDiagnostics component with its configured
+ *   interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
   try {

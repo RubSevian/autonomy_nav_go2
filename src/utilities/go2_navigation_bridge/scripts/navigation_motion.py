@@ -1,3 +1,5 @@
+## @file navigation_motion.py
+# @brief Pose-only motion evidence. No ROS, commands, arrival or budget authority.
 """Pose-only motion evidence. No ROS, commands, arrival or budget authority.
 
 An empirical stationary envelope is not a probability of physical motion.
@@ -8,6 +10,7 @@ from dataclasses import dataclass
 import math
 
 
+## @brief Describe displacement qualification without claiming external physical ground truth.
 @dataclass(frozen=True)
 class MotionResult:
     reason: str
@@ -16,11 +19,14 @@ class MotionResult:
     duration_s: float = 0.
     samples: int = 0
 
+    ## @brief Identify qualified displacement evidence rather than a candidate/noise result.
+    # @return Boolean result of `self.reason == 'MEASURED_MOTION'`.
     @property
     def confirmed(self):
         return self.reason == 'MEASURED_MOTION'
 
 
+## @brief Qualify directed displacement against an empirical stationary-noise window.
 class MotionEvidence:
     """Compare robust endpoint positions against a calibrated window bound.
 
@@ -29,6 +35,22 @@ class MotionEvidence:
     two successive, distinct endpoint windows must exceed the bound in a
     consistent direction. This is evidence only: route progress is separate.
     """
+    ## @brief Validate calibrated displacement windows and initialize bounded original-measurement
+    #   history.
+    # @param window_s Duration in seconds of the displacement-evidence window.
+    # @param endpoint_s Duration in seconds of each robust displacement endpoint estimate.
+    # @param max_gap_s Maximum accepted gap in seconds between qualified measurement samples.
+    # @param max_age_s Max age s in seconds.
+    # @param max_speed_mps Max speed mps in metres per second.
+    # @param noise_bound_m Noise bound m in metres in the operation declared coordinate frame.
+    # @param jump_slack_m Jump slack m in metres in the operation declared coordinate frame.
+    # @param capacity Maximum number of original measured positions retained in the bounded
+    #   motion-history window.
+    # @details Invokes `self.reset` on the owned/configured resources.
+    # @throws ValueError Raised with `'Motion limits must be positive finite numbers'`.
+    # @throws ValueError Raised with `'Endpoint windows must not overlap'`.
+    # @throws ValueError Raised with `'Noise bound must be calibrated and positive, or None'`.
+    # @throws ValueError Raised with `'Motion history capacity must be at least six'`.
     def __init__(self, *, window_s=1., endpoint_s=.15, max_gap_s=.25,
                  max_age_s=.25, max_speed_mps=.5, noise_bound_m=None,
                  jump_slack_m=.02, capacity=2048):
@@ -48,11 +70,24 @@ class MotionEvidence:
         self.noise_bound_m, self.capacity = noise_bound_m, capacity
         self.reset()
 
+    ## @brief Discard displacement history and store the current qualification reason.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @details Updates stored `history`, `candidate`, `result`.
     def reset(self, reason='WARMUP'):
         self.history = deque()
         self.candidate = None
         self.result = MotionResult(reason, noise_bound_m=self.noise_bound_m)
 
+    ## @brief Compare robust endpoint windows while rejecting stale, repeated or discontinuous
+    #   poses.
+    # @param x X coordinate in the function declared geometric frame.
+    # @param y Y coordinate in the function declared geometric frame.
+    # @param stamp_ns Timestamp/duration in nanoseconds; preserve the clock domain of the
+    #   associated source/deadline.
+    # @param age_s Measured source-sample age in seconds.
+    # @return Depending on the accepted/rejected branch: `self.result`.
+    # @details Updates stored `result`, `candidate`.
+    # @details Invokes `self.reset` on the owned/configured resources.
     def observe(self, x, y, stamp_ns, age_s):
         if (type(stamp_ns) is not int or stamp_ns <= 0 or
                 any(type(v) not in (int,float) or not math.isfinite(v) for v in (x,y,age_s))):

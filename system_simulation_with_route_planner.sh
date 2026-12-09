@@ -1,4 +1,6 @@
 #!/bin/bash
+## @file system_simulation_with_route_planner.sh
+# @brief Run the reference simulated navigation profile with route planning.
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 

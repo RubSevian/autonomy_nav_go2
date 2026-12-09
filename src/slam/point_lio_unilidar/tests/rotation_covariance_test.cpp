@@ -1,3 +1,7 @@
+/**
+ * @file rotation_covariance_test.cpp
+ * @brief Rotation covariance test assertion fixtures and regression contracts.
+ */
 #include "../include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp"
 #include <cassert>
 #include <Eigen/Geometry>
@@ -7,18 +11,35 @@ using SO3 = MTK::SO3<double>;
 MTK_BUILD_MANIFOLD(RotationState, ((SO3, rot)) ((Vec3, omega)));
 using Filter = esekfom::esekf<RotationState, 6>;
 using Matrix6 = Eigen::Matrix<double, 6, 6>;
+/**
+ * @brief Return the rotation fixture derivative with angular velocity in its orientation-rate
+ *   block.
+ * @param s S exposing `omega`.
+ * @return Current `f` value.
+ */
 Eigen::Matrix<double, 6, 1> dynamics(RotationState& s, const RotationState&) {
   Eigen::Matrix<double, 6, 1> f = Eigen::Matrix<double, 6, 1>::Zero();
   f.head<3>() = s.omega;
   return f;
 }
+/**
+ * @brief Return the rotation fixture Jacobian coupling angular velocity into orientation.
+ * @return Current `f` value.
+ */
 Matrix6 jacobian(RotationState&, const RotationState&) {
   Matrix6 f = Matrix6::Zero();
   f.block<3,3>(0,3).setIdentity();
   return f;
 }
+/**
+ * @brief Provide the empty measurement callback required by the rotation-covariance fixture.
+ */
 void measurement(RotationState&, esekfom::dyn_share_modified<double>&) {}
 
+/**
+ * @brief Run the assertions and fixtures for rotation covariance contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   // Exercise actual predict(), not a separate quaternion helper. With exact
   // angular rate, an anisotropic attitude covariance rotates by Exp(-omega dt).

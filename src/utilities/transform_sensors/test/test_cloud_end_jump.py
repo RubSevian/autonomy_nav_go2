@@ -1,3 +1,5 @@
+## @file test_cloud_end_jump.py
+# @brief Exercise offline regressions for cloud end jump.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -27,22 +29,27 @@ from test_bounded_alignment import R
 from test_bounded_alignment import S
 
 
+## @brief Group the cloud end jump regression cases and their isolated fixtures.
 class CloudEndTests(unittest.TestCase):
+    ## @brief Verify real cloud forward jump still faults.
     def test_real_cloud_forward_jump_still_faults(self):
         c = locked()
         self.assertIsNone(c.map_stamp('cloud', S + 5 * NS, R + 3 * NS, M + 3 * NS, 64_000_000))
         self.assertEqual(c.failure_reason, 'sensor_clock_forward_jump')
 
+    ## @brief Verify cloud clock jump not hidden by shorter span.
     def test_cloud_clock_jump_not_hidden_by_shorter_span(self):
         c = locked()
         self.assertIsNone(c.map_stamp('cloud', S + 5 * NS, R + 3 * NS, M + 3 * NS, 0))
         self.assertEqual(c.state, 'FAULT')
 
+    ## @brief Verify cloud source reset still faults.
     def test_cloud_source_reset_still_faults(self):
         c = locked()
         self.assertIsNone(c.map_stamp('cloud', S - NS, R + 3 * NS, M + 3 * NS, 64_000_000))
         self.assertEqual(c.failure_reason, 'sensor_clock_reset')
 
+    ## @brief Verify cloud start order check remains.
     def test_cloud_start_order_check_remains(self):
         c = locked()
         source = c._last_source['cloud']

@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+## @file transform_everything.py
+# @brief Transform real LiDAR/IMU samples while preserving acquisition and clock evidence.
 from copy import deepcopy
 import json
 import os
@@ -36,6 +38,12 @@ from .time_alignment import SensorTimeAlignment
 # Quaternion convention in ROS messages is [x, y, z, w].  Keeping these small
 # helpers local avoids undeclared pip dependencies (tf_transformations and
 # transforms3d) on the Jetson image.
+## @brief Construct an XYZW quaternion from roll/pitch/yaw angles in radians.
+# @param roll Roll angle in radians for the requested Cartesian orientation.
+# @param pitch Pitch angle in radians for the requested Cartesian orientation.
+# @param yaw Heading angle in radians in the associated map/vehicle frame.
+# @return Result of `np.array([sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp *
+#   sy - sr * sp * cy, cr * cp * cy + sr * sp * sy])`.
 def quaternion_from_euler(roll, pitch, yaw):
     cr, sr = np.cos(roll * 0.5), np.sin(roll * 0.5)
     cp, sp = np.cos(pitch * 0.5), np.sin(pitch * 0.5)
@@ -50,6 +58,11 @@ def quaternion_from_euler(roll, pitch, yaw):
     )
 
 
+## @brief Compose the supplied XYZW rotations using quaternion multiplication.
+# @param first Already-received first sample; retained as part of the bounded batch.
+# @param second Second quaternion in the explicitly ordered rotation composition.
+# @return Result of `np.array([w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 +
+#   z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2])`.
 def quaternion_multiply(first, second):
     x1, y1, z1, w1 = first
     x2, y2, z2, w2 = second
@@ -63,11 +76,17 @@ def quaternion_multiply(first, second):
     )
 
 
+## @brief Conjugate an XYZW quaternion to reverse its unit rotation.
+# @param quaternion XYZW rotation quaternion used by the existing transform formula.
+# @return Result of `np.array([-x, -y, -z, w])`.
 def quaternion_conjugate(quaternion):
     x, y, z, w = quaternion
     return np.array([-x, -y, -z, w])
 
 
+## @brief Construct a homogeneous rotation matrix from an XYZW quaternion.
+# @param quaternion XYZW rotation quaternion used by the existing transform formula.
+# @return Depending on the accepted/rejected branch: `np.eye(...)`, `np.array(...)`.
 def quaternion_matrix(quaternion):
     x, y, z, w = quaternion
     norm = x * x + y * y + z * z + w * w
@@ -83,10 +102,28 @@ def quaternion_matrix(quaternion):
     )
 
 
+## @brief Relay original LiDAR/IMU samples with configured frame corrections and bounded
+#   common-clock evidence.
 class Repuber(Node):
+    ## @brief Declare sensor/clock settings and create original-sample subscriptions, relays and
+    #   diagnostics.
+    # @throws ValueError Raised with `'input_diagnostics_enabled must be boolean'`.
+    # @throws ValueError Raised with `'input_diagnostics_period_s must be .5..10 seconds'`.
+    # @throws ValueError Raised with `'imu_subscription_depth must be positive integer'`.
+    # @throws ValueError Raised with `'unknown imu_transport_mode'`.
+    # @throws ValueError Raised with `'unknown time alignment variant'`.
+    # @throws ValueError Raised with `'calibration YAML must contain a mapping'`.
+    # @throws ValueError Raised with `'imu_alignment_mode must be legacy_bias or
+    #   gravity_rotation'`.
+    # @throws ValueError Raised with `'IMU yaw correction requires gravity_rotation mode'`.
     def __init__(self):
         super().__init__('sensor_transformer')
 
+        ## @brief Declare a relay parameter and read its resolved value.
+        # @param name Stable identifier used in configuration lookup or diagnostics.
+        # @param default Declared default parameter value used if no explicit ROS override is
+        #   supplied.
+        # @return `self.declare_parameter(name, default).value`.
         def param(name, default):
             return self.declare_parameter(name, default).value
 
@@ -98,6 +135,12 @@ class Repuber(Node):
                 or not np.isfinite(diagnostics_period) or not .5 <= diagnostics_period <= 10.):
             raise ValueError('input_diagnostics_period_s must be .5..10 seconds')
         self.input_diagnostics = RelayDiagnostics(diagnostics_period) if diagnostics_enabled else None
+        ## @brief Wrap a relay callback with optional input diagnostics while preserving its
+        #   underlying operation.
+        # @param name Stable identifier used in configuration lookup or diagnostics.
+        # @param callback Existing callback to invoke with the original input sample.
+        # @return `self.input_diagnostics.wrap(name, callback) if self.input_diagnostics else
+        #   callback`.
         def measured(name, callback):
             return self.input_diagnostics.wrap(name, callback) if self.input_diagnostics else callback
 
@@ -281,6 +324,10 @@ class Repuber(Node):
         self.z_filter_min -= self.cam_offset
         self.z_filter_max -= self.cam_offset
 
+    ## @brief Test a point against the configured axis-aligned exclusion box.
+    # @param point Metric point coordinates checked against the configured axis-aligned
+    #   sensor-frame filter box.
+    # @return `is_in_box`.
     def is_in_filter_box(self, point):
         # Check if the point is in the filter box
         is_in_box = (
@@ -293,6 +340,10 @@ class Repuber(Node):
         )
         return is_in_box
 
+    ## @brief Map and transform a real LiDAR scan while preserving per-point acquisition evidence.
+    # @param data Original PointCloud2 message whose raw records, source timing and field layout
+    #   are retained.
+    # @details Invokes `self.cloud_pub.publish` on the owned/configured resources.
     def cloud_callback(self, data):
         receive_ros_ns = self.get_clock().now().nanoseconds
         receive_mono_ns = time.monotonic_ns()
@@ -359,6 +410,8 @@ class Repuber(Node):
 
         self.cloud_pub.publish(elevated_cloud)
 
+    ## @brief Publish the current clock-alignment diagnostic snapshot.
+    # @details Invokes `self.time_status_pub.publish` on the owned/configured resources.
     def publish_time_status(self):
         if isinstance(self.time_alignment, BoundedTimeAlignment):
             self.time_alignment.check_health(time.monotonic_ns())
@@ -370,11 +423,32 @@ class Repuber(Node):
         snapshot['snapshot_mono_ns'] = time.monotonic_ns()
         self.time_status_pub.publish(String(data=json.dumps(snapshot)))
 
+    ## @brief Map an original ROS sensor header through the configured bounded clock model.
+    # @param stream Original input stream identity associated with the source timestamp.
+    # @param stamp Original source timestamp or fixture stamp in the same units as its paired
+    #   samples.
+    # @param receive_ros_ns ROS-clock receipt timestamp in nanoseconds; distinct from source
+    #   acquisition time.
+    # @param receive_mono_ns Host-monotonic receipt timestamp in nanoseconds.
+    # @param span_ns Acquisition span in nanoseconds from the supplied sample start.
+    # @return Result of `self.map_sensor_values(stream, stamp.sec, stamp.nanosec, receive_ros_ns,
+    #   receive_mono_ns, span_ns)`.
     def map_sensor_stamp(self, stream, stamp, receive_ros_ns, receive_mono_ns, span_ns=0):
         return self.map_sensor_values(
             stream, stamp.sec, stamp.nanosec, receive_ros_ns, receive_mono_ns, span_ns
         )
 
+    ## @brief Map original sensor seconds/nanoseconds while retaining receipt-clock evidence.
+    # @param stream Original input stream identity passed into the common sensor-to-host clock
+    #   mapper.
+    # @param sec Original source timestamp's integer whole-second component.
+    # @param nanosec Original source timestamp's integer fractional component within [0,
+    #   1000000000).
+    # @param receive_ros_ns ROS-clock receipt timestamp in nanoseconds; distinct from source
+    #   acquisition time.
+    # @param receive_mono_ns Host-monotonic receipt timestamp in nanoseconds.
+    # @param span_ns Acquisition span in nanoseconds from the supplied sample start.
+    # @return `mapped`.
     def map_sensor_values(self, stream, sec, nanosec, receive_ros_ns, receive_mono_ns, span_ns=0):
         source_ns = sec * 1000000000 + nanosec
         if sec < 0 or not 0 <= nanosec < 1000000000:
@@ -386,6 +460,9 @@ class Repuber(Node):
             self.report_time_transition(self.time_alignment.status())
         return mapped
 
+    ## @brief Report only meaningful clock-alignment state/reason changes.
+    # @param snapshot Clock-alignment diagnostic snapshot whose state transition is reported.
+    # @details Updates stored `_time_state`.
     def report_time_transition(self, snapshot):
         state = snapshot['state']
         if state == self._time_state:
@@ -397,6 +474,11 @@ class Repuber(Node):
         else:
             self.get_logger().info(message)
 
+    ## @brief Rotate one measured vector using the configured quaternion.
+    # @param vector Original three-axis vector in the incoming message frame.
+    # @param rotation XYZW quaternion rotating the original message vector into the configured
+    #   output frame.
+    # @return `ret_vec`.
     def transform_vector(self, vector, rotation):
         # Transform a vector using a given quaternion rotation
         q_vector = [vector.x, vector.y, vector.z, 0.0]
@@ -410,10 +492,20 @@ class Repuber(Node):
         ret_vec.z = q_rotated[2]
         return ret_vec
 
+    ## @brief Consume a bounded queued IMU batch through the original measured callback.
+    # @param data Already received first raw IMU sample, retained with its original receipt
+    #   metadata before bounded draining.
+    # @param info Original ROS middleware message information associated with the received sample.
+    # @return Result of `drain_imu(self.imu_sub, data, info, self._imu_receive)`.
     def imu_batch_callback(self, data, info):
         from .imu_batch import drain_imu
         return drain_imu(self.imu_sub, data, info, self._imu_receive)
 
+    ## @brief Bias-correct and rotate one IMU sample using the qualified original timestamp.
+    # @param data Original raw/message IMU sample decoded or projected while retaining its source
+    #   identity.
+    # @details Invokes `self.imu_raw_pub.publish`, `self.imu_pub.publish` on the owned/configured
+    #   resources.
     def imu_callback(self, data):
         sec, nanosec, orientation, angular, acceleration = self.imu_cdr.read(data)
         if self.input_diagnostics:
@@ -505,12 +597,19 @@ class Repuber(Node):
         self.imu_pub.publish(transformed_imu)
 
 
+## @brief Spin the original-sample sensor relay with explicit signal handling and bounded DDS
+#   cleanup.
+# @param args Optional command-line argument list passed to rclpy initialization.
+# @details Invokes `worker.start` on the owned/configured resources.
 def main(args=None):
     import os
     import sys
     import threading
     from rclpy.signals import SignalHandlerOptions
     stopping=False
+    ## @brief Mark relay shutdown requested and interrupt its ROS spin loop.
+    # @param unused Unused compatibility argument accepted to match the existing callback, adapter
+    #   or regression-fixture signature.
     def interrupt(*unused):
         nonlocal stopping
         stopping=True
@@ -528,6 +627,7 @@ def main(args=None):
         signal.signal(signal.SIGINT,signal.SIG_IGN)
         signal.signal(signal.SIGTERM,signal.SIG_IGN)
         outcome=[]
+        ## @brief Destroy the relay node and record whether ROS context cleanup succeeds.
         def cleanup():
             try:
                 if transform_node is not None:transform_node.destroy_node()

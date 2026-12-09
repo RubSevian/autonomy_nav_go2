@@ -1,3 +1,7 @@
+/**
+ * @file goalpoint_tool.cpp
+ * @brief Goalpoint tool component implementation and executable support.
+ */
 #include <goalpoint_tool.hpp>
 
 #include <string>
@@ -9,6 +13,9 @@
 
 namespace goalpoint_rviz_plugin
 {
+/**
+ * @brief Construct GoalpointTool from the supplied dependencies and initial configuration.
+ */
 GoalpointTool::GoalpointTool()
 : rviz_default_plugins::tools::PoseTool(), qos_profile_(5)
 {
@@ -23,6 +30,9 @@ GoalpointTool::GoalpointTool()
 
 GoalpointTool::~GoalpointTool() = default;
 
+/**
+ * @brief Initialize the RViz tool and its configured middleware interfaces.
+ */
 void GoalpointTool::onInitialize()
 {
   rviz_default_plugins::tools::PoseTool::onInitialize();
@@ -33,6 +43,9 @@ void GoalpointTool::onInitialize()
   vehicle_z = 0;
 }
 
+/**
+ * @brief Update topic.
+ */
 void GoalpointTool::updateTopic()
 {
   rclcpp::Node::SharedPtr raw_node =
@@ -44,11 +57,21 @@ void GoalpointTool::updateTopic()
   clock_ = raw_node->get_clock();
 }
 
+/**
+ * @brief Handle incoming odom data and update the component state used by its processing loop.
+ * @param[in] odom Odometry evidence used for the current pose or geometry update.
+ */
 void GoalpointTool::odomHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odom)
 {
   vehicle_z = odom->pose.pose.position.z;
 }
 
+/**
+ * @brief Publish the operator-selected map pose through this RViz tool.
+ * @param[in] x X value in the representation given by `double x`.
+ * @param[in] y Y value in the representation given by `double y`.
+ * @param[in] theta Unused by this implementation; retained by the declared interface.
+ */
 void GoalpointTool::onPoseSet(double x, double y, double theta)
 {
   sensor_msgs::msg::Joy joy;

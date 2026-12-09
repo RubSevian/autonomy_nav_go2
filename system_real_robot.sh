@@ -1,4 +1,6 @@
 #!/bin/bash
+## @file system_real_robot.sh
+# @brief Run the reference real-robot navigation launch profile.
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 

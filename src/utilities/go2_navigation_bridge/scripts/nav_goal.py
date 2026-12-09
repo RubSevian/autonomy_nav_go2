@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_goal.py
+# @brief Operator-issued local/FAR goal. Never enables R3, arm, or Sport.
 """Operator-issued local/FAR goal. Never enables R3, arm, or Sport."""
 import argparse
 import math
@@ -10,6 +12,16 @@ from tf2_ros import Buffer, TransformListener
 from rclpy.time import Time
 
 
+## @brief Validate and publish a new stamped local/FAR goal, optionally resolving fresh
+#   vehicle-relative coordinates.
+# @details Invokes `pub.publish` on the owned/configured resources.
+# @throws RuntimeError Raised with `'NAV bridge resume service not available'`.
+# @throws RuntimeError Raised with `'NAV resume was not acknowledged; goal not sent'`.
+# @throws RuntimeError Raised with `'Expected both bridge and planner goal subscribers; check stage
+#   and launch'`.
+# @throws RuntimeError Raised with `'Fresh real map->vehicle TF unavailable; no goal sent'`.
+# @throws RuntimeError Raised with `'Invalid map->vehicle quaternion; no goal sent'`.
+# @throws RuntimeError Raised with `'Transformed goal is not finite; no goal sent'`.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stage', choices=('local', 'far'), required=True)

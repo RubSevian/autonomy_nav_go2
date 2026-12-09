@@ -1,3 +1,5 @@
+## @file bounded_time_alignment.py
+# @brief Diagnostic common sensor-time map. No ROS, transport, motion, or file I/O.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -38,6 +40,11 @@ from transform_sensors.time_alignment import AlignmentConfig
 from transform_sensors.time_alignment import SensorTimeAlignment
 
 
+## @brief Check finite orientation, angular-velocity and acceleration fields.
+# @param values Iterable of IMU numeric fields that must all have built-in numeric types and finite
+#   values.
+# @return True when every input is a finite built-in integer/float; False for booleans, unsupported
+#   types or nonfinite measurements.
 def finite_imu_fields(values):
     return all(type(v) in (int, float) and math.isfinite(v) for v in values)
 
@@ -47,10 +54,17 @@ I64_MAX = (1 << 63) - 1
 SEGMENT_SOURCE = itemgetter(0)
 
 
+## @brief Divide signed integer timestamps with the defined nearest-integer rounding.
+# @param n Signed integer timestamp numerator to divide with nearest-integer rounding.
+# @param d Positive integer divisor used for signed nearest-integer timestamp rounding.
+# @return Signed nearest integer quotient using symmetric half-away-from-zero rounding for a
+#   positive divisor.
 def div_round(n, d):
     return (n + d // 2) // d if n >= 0 else -((-n + d // 2) // d)
 
 
+## @brief Configure bounded clock rate, uncertainty, envelope support, dropout and held-window
+#   limits.
 @dataclass(frozen=True)
 class BoundedConfig(AlignmentConfig):
     sensor_dropout_s: float = 1.0
@@ -67,6 +81,12 @@ class BoundedConfig(AlignmentConfig):
     max_skipped_envelope_windows: int = 1
     max_out_of_bound_rate_windows: int = 1
 
+    ## @brief Reject invalid clock-map bounds, windows and freshness settings.
+    # @throws ValueError Raised with `'sensor_dropout_s must be between measurement age limit and 2
+    #   seconds'`.
+    # @throws ValueError Raised with `key`.
+    # @throws ValueError Raised with `'at most two uncertain clock windows may be held'`.
+    # @throws ValueError Raised with `'outside bounded diagnostic contract'`.
     def __post_init__(self):
         super().__post_init__()
         if (type(self.sensor_dropout_s) not in (int, float)
@@ -113,6 +133,8 @@ class BoundedConfig(AlignmentConfig):
             raise ValueError('outside bounded diagnostic contract')
 
 
+## @brief Maintain an integer affine sensor clock map with bounded drift, windows and dropout
+#   guards.
 class BoundedTimeAlignment(SensorTimeAlignment):
     """
     Latched DEGRADED/FAULT require restart; no automatic mission rearm.
@@ -122,6 +144,9 @@ class BoundedTimeAlignment(SensorTimeAlignment):
     It is verified/recorded separately from the unchanged 500 ms stale limit.
     """
 
+    ## @brief Initialize bounded clock-map segments, envelope support and original-source histories.
+    # @param config Configuration mapping governing this component; values are validated by the
+    #   owning loader.
     def __init__(self, config=BoundedConfig()):
         super().__init__(config)
         self._segments = deque(maxlen=config.segment_capacity)  # (source, mapped, ppb)
@@ -150,18 +175,31 @@ class BoundedTimeAlignment(SensorTimeAlignment):
         self.last_rate_estimate_ppb = None
         self.last_bounded_fit_error_ns = None
 
+    ## @brief Count a rejected stream sample and optionally latch the clock-map fault.
+    # @param stream Original input stream identity used to update per-stream rejection counters.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @param fault Whether this rejected sample should also latch the explicit alignment fault.
+    # @return Result of `super()._drop(stream, reason, fault)`.
+    # @details Updates stored `failure_reason`.
     def _drop(self, stream, reason, fault=False):
         self.reject_reasons[stream + ':' + reason] += 1
         if fault and not self.failure_reason:
             self.failure_reason = reason
         return super()._drop(stream, reason, fault)
 
+    ## @brief Revoke motion qualification while retaining the clock-map diagnostic reason.
+    # @param reason Explicit status/rejection reason retained in diagnostics.
+    # @details Updates stored `state`, `reason`, `failure_reason`.
     def _degrade(self, reason):
         if self.state != 'FAULT' and self.state != 'DEGRADED':
             self.state = 'DEGRADED'
             self.reason = reason
             self.failure_reason = reason
 
+    ## @brief Evaluate source silence and clock-model readiness at current monotonic time.
+    # @param now_mono_ns Current host-monotonic timestamp in nanoseconds.
+    # @return Boolean result of `self.state == 'LOCKED'`.
+    # @details Updates stored `dropout_diagnostic`.
     def check_health(self, now_mono_ns):
         if self._ever_locked and self.state == 'LOCKED':
             ages = {s: (now_mono_ns - self._last_arrival[s]) / NS
@@ -174,6 +212,12 @@ class BoundedTimeAlignment(SensorTimeAlignment):
                 self._degrade('sensor_dropout_restart_required')
         return self.state == 'LOCKED'
 
+    ## @brief Evaluate frozen common map, including old segments; never mutate it.
+    # @param source_ns Original sensor acquisition timestamp in nanoseconds; not a callback-time
+    #   replacement.
+    # @return `value`.
+    # @throws ValueError Raised with `'outside retained mapping history'`.
+    # @throws ValueError Raised with `'mapped timestamp out of int64 range'`.
     def map_time(self, source_ns):
         """Evaluate frozen common map, including old segments; never mutate it."""
         if not self._segments or source_ns < self._segments[0][0]:
@@ -186,6 +230,14 @@ class BoundedTimeAlignment(SensorTimeAlignment):
             raise ValueError('mapped timestamp out of int64 range')
         return value
 
+    ## @brief Numpy is used only for cloud points, never epoch * float.
+    # @param source_ns Original sensor acquisition timestamp in nanoseconds; not a callback-time
+    #   replacement.
+    # @param times_s Original per-point relative acquisition times in seconds, mapped through the
+    #   same bounded clock segment.
+    # @return `mapped.astype(np.float64) / NS`.
+    # @throws ValueError Raised with `'invalid point relative time'`.
+    # @throws ValueError Raised with `'cloud older than mapping history'`.
     def map_relative_times(self, source_ns, times_s):
         """
         Numpy is used only for cloud points, never epoch * float.
@@ -227,6 +279,15 @@ class BoundedTimeAlignment(SensorTimeAlignment):
             mapped[mask] = value - base + delta + corr
         return mapped.astype(np.float64) / NS
 
+    ## @brief Retain bounded source-end/receipt evidence for the common affine clock model.
+    # @param stream Original IMU/cloud stream identity whose current envelope sample support is
+    #   incremented.
+    # @param source_end Source-clock acquisition-end timestamp in nanoseconds.
+    # @param receive_ros ROS-clock receipt timestamp in nanoseconds.
+    # @param receive_mono Host-monotonic receipt timestamp in nanoseconds.
+    # @return `item`.
+    # @details Updates stored `_window_start`, `consecutive_skipped_windows`,
+    #   `_last_complete_envelope_mono`, `skipped_envelope_windows`, `_window_min`, `_window_counts`.
     def _observe_envelope(self, stream, source_end, receive_ros, receive_mono):
         if self._window_start is None:
             self._window_start = receive_mono
@@ -274,6 +335,9 @@ class BoundedTimeAlignment(SensorTimeAlignment):
             self._window_min = item
         return item
 
+    ## @brief Update the bounded common map from qualified complete envelope windows.
+    # @details Updates stored `last_rate_estimate_ppb`, `consecutive_out_of_bound_rate_windows`,
+    #   `last_bounded_fit_error_ns`, `uncertainty_ns`, `rate_ppb`, `model_updates`.
     def _update_model(self):
         points = list(self._envelopes)
         slopes = [
@@ -341,6 +405,19 @@ class BoundedTimeAlignment(SensorTimeAlignment):
             self.rate_ppb = rate
             self.model_updates += 1
 
+    ## @brief Qualify one sensor sample and map its acquisition start without renewing its age.
+    # @param stream Original IMU/cloud stream identity used for separate source-order and dropout
+    #   histories.
+    # @param source_ns Original sensor acquisition timestamp in nanoseconds; not a callback-time
+    #   replacement.
+    # @param receive_ros_ns ROS-clock receipt timestamp in nanoseconds; distinct from source
+    #   acquisition time.
+    # @param receive_mono_ns Host-monotonic receipt timestamp in nanoseconds.
+    # @param span_ns Acquisition span in nanoseconds from the supplied sample start.
+    # @return Depending on the accepted/rejected branch: `self._drop(...)`, `mapped`.
+    # @details Updates stored `_last_receive`, `_first_mono`, `_minimum_offset`, `offset_ns`,
+    #   `state`, `_ever_locked`.
+    # @throws ValueError Raised with `'unknown stream'`.
     def map_stamp(self, stream, source_ns, receive_ros_ns, receive_mono_ns, span_ns=0):
         if stream not in self.seen:
             raise ValueError('unknown stream')
@@ -450,6 +527,8 @@ class BoundedTimeAlignment(SensorTimeAlignment):
         self.reason = ''
         return mapped
 
+    ## @brief Copy clock-fit, rejection, dropout and authorization diagnostics.
+    # @return `result`.
     def status(self):
         result = super().status()
         result.update(

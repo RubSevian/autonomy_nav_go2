@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file go2_navigation_bridge.py
+# @brief Readiness/cancel/velocity adapter. Never imports Unitree SDK or arm SDK.
 """Readiness/cancel/velocity adapter. Never imports Unitree SDK or arm SDK."""
 import json
 import math
@@ -37,6 +39,11 @@ from graph_snapshot import GraphSnapshot
 _PUB_EVENTS=PublisherEventCallbacks(use_default_callbacks=False)
 _SUB_EVENTS=SubscriptionEventCallbacks(use_default_callbacks=False)
 
+## @brief Extract the stamped odometry pose without replacing its source timestamp.
+# @param msg Original stamped odometry message whose pose/frame identity is projected into the
+#   pairing contract.
+# @return Result of `PoseSample(msg.header.stamp.sec * 10 ** 9 + msg.header.stamp.nanosec,
+#   msg.header.frame_id, msg.child_frame_id, (p.x, p.y, p.z), (q.x, q.y, q.z, q.w))`.
 def odom_pose(msg):
     p, q = msg.pose.pose.position, msg.pose.pose.orientation
     return PoseSample(msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec,
@@ -44,6 +51,11 @@ def odom_pose(msg):
                       (p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
 
 
+## @brief Extract the stamped TF translation/quaternion as a localization sample.
+# @param msg Original stamped TF message whose translation/quaternion is projected into the pairing
+#   contract.
+# @return Result of `PoseSample(msg.header.stamp.sec * 10 ** 9 + msg.header.stamp.nanosec,
+#   msg.header.frame_id, msg.child_frame_id, (p.x, p.y, p.z), (q.x, q.y, q.z, q.w))`.
 def transform_pose(msg):
     p, q = msg.transform.translation, msg.transform.rotation
     return PoseSample(msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec,
@@ -51,17 +63,26 @@ def transform_pose(msg):
                       (p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
 
 
+## @brief Feed the exact received TF revisions to localization pairing and the normal TF buffer.
 class LocalizationBuffer(Buffer):
     """Capture actual dynamic revisions in the same callback that updates TF.
 
     No extra DDS subscription, queue, thread or interpolation-generated sample.
     Static transforms continue through Buffer.set_transform_static unchanged.
     """
+    ## @brief Attach same-stamp localization pairing and input timing to the TF buffer.
+    # @param pairing Existing same-stamp localization-pairing state receiving relevant TF samples.
+    # @param input_timing Optional timing observer recording the original input receipt/source
+    #   evidence.
     def __init__(self, pairing, input_timing=None):
         super().__init__()
         self.pairing = pairing
         self.input_timing=input_timing
 
+    ## @brief Retain only the relevant localization TF revision before buffering it.
+    # @param transform Original TF message passed both to revision pairing and the normal TF
+    #   buffer.
+    # @param authority TF publisher authority passed through the normal buffer API.
     def set_transform(self, transform, authority):
         relevant=transform.child_frame_id == 'aft_mapped' and transform.header.frame_id in ('map', 'camera_init')
         timing=(self.input_timing.callback('tf',transform)
@@ -71,13 +92,27 @@ class LocalizationBuffer(Buffer):
             if relevant:self.pairing.observe_tf(transform_pose(transform))
 
 
+## @brief Own passive navigation subscriptions and bounded command gating without owning locomotion
+#   takeover.
 class NavigationBridge(Node):
+    ## @brief Validate immutable NAV settings and create gated navigation subscriptions, services
+    #   and outputs.
+    # @throws ValueError Raised with `'local_route is only for stack mode'`.
+    # @throws ValueError Raised with `'far_route requires stack without local_route'`.
+    # @throws ValueError Raised with `'Bridge periods/timeouts must be finite and positive'`.
+    # @throws ValueError Raised with `'odometry_subscription_depth must be positive integer'`.
     def __init__(self):
         super().__init__('go2_navigation_bridge')
         self.input_timing=InputTiming(lambda:self.get_clock().now().nanoseconds)
         self.last_tick_started_ns=None
         from rcl_interfaces.msg import ParameterDescriptor
         immutable = ParameterDescriptor(read_only=True)
+        ## @brief Declare an immutable typed NAV parameter and reject a missing configured value.
+        # @param name Stable identifier used in configuration lookup or diagnostics.
+        # @param kind Declared immutable ROS parameter type, used before YAML overrides are
+        #   applied.
+        # @return `self.get_parameter(name).value`.
+        # @throws ValueError Raised with `'Missing configured NAV parameter: ' + name`.
         def param(name, kind=Parameter.Type.DOUBLE):
             # Jazzy validates the declared type BEFORE applying YAML overrides.
             # A type (without a default) keeps settings mandatory and immutable.
@@ -183,10 +218,18 @@ class NavigationBridge(Node):
         self.create_timer(self.tick_period, self.tick)
         self.get_logger().info('NAV request adapter mode=' + mode + '; no locomotion/Sport ownership')
 
+    ## @brief Close passive graph resources before destroying this ROS node.
+    # @return Result of `super().destroy_node()`.
     def destroy_node(self):
         self.graph_snapshot.close()
         return super().destroy_node()
 
+    ## @brief Validate producer identity and observe one mission-health lease.
+    # @param msg Original serialized mission-health message with publisher identity metadata.
+    # @param info Unused compatibility argument accepted to match the existing callback, adapter or
+    #   regression-fixture signature.
+    # @details Updates stored `path_recovery_state`, `goal_after_ns`, `command_after_ns`.
+    # @details Invokes `self.path_recovery.reset` on the owned/configured resources.
     def mission_observation(self, msg, info):
         now=time.monotonic_ns()
         previous_return = self.mission_health.return_request_ns
@@ -204,12 +247,20 @@ class NavigationBridge(Node):
             self.goal_after_ns = self.get_clock().now().nanoseconds
             self.command_after_ns = self.goal_after_ns
 
+    ## @brief Measure the source header age against the ROS clock.
+    # @param msg Original header-bearing ROS message whose age is compared against the node's ROS
+    #   clock.
+    # @return Depending on the accepted/rejected branch: `float(...)`,
+    #   `(self.get_clock().now().nanoseconds - stamp.sec * 1000000000 - stamp.nanosec) /
+    #   1000000000.0`.
     def header_age(self, msg):
         stamp = msg.header.stamp
         if stamp.sec < 0 or not 0 <= stamp.nanosec < 1000000000 or (stamp.sec == 0 and stamp.nanosec == 0):
             return float('inf')
         return (self.get_clock().now().nanoseconds - stamp.sec * 1000000000 - stamp.nanosec) / 1e9
 
+    ## @brief Observe sensor-clock mapping validity and its original status age.
+    # @param msg Original serialized clock-alignment diagnostic message.
     def alignment_status(self, msg):
         now = time.monotonic_ns()
         try:
@@ -222,22 +273,39 @@ class NavigationBridge(Node):
         except (ValueError, TypeError, KeyError):
             self.gate.observe_alignment('INVALID', False, now / 1e9)
 
+    ## @brief Require a positive finite-age source header within the applicable TTL.
+    # @param msg Original header-bearing request/sample whose source timestamp must be fresh and
+    #   valid.
+    # @param max_age_s Max age s in seconds.
+    # @return Boolean result of `bool(msg.header.frame_id) and math.isfinite(age) and (0 <= age <=
+    #   limit)`.
     def header_valid(self, msg, max_age_s=None):
         age = self.header_age(msg)
         limit = self.gate.sensor_timeout if max_age_s is None else max_age_s
         return bool(msg.header.frame_id) and math.isfinite(age) and 0 <= age <= limit
 
+    ## @brief Admit a stamped local motion request through the unchanged command gates.
+    # @param msg Original stamped vehicle-frame velocity request admitted through current NAV
+    #   authority gates.
     def command(self, msg):
         if self.gate.mode == 'stack' and msg.header.stamp.sec*1000000000+msg.header.stamp.nanosec <= max(self.goals.stamp_ns,self.command_after_ns):
             return
         self.gate.accept((msg.twist.linear.x, msg.twist.linear.y, msg.twist.angular.z), self.header_age(msg), msg.header.frame_id, time.monotonic())
 
+    ## @brief Decode one locomotion status for both readiness and stopped-command evidence.
+    # @param msg Original serialized locomotion state used for both readiness and stopped-report
+    #   evidence.
     def locomotion(self, msg):
         ready,self.stopped_observed=locomotion_evidence(msg.data,time.monotonic_ns(),self.gate.command_timeout)
         self.gate.locomotion(ready, time.monotonic())
         if self.goals.far_mode and self.stopped_observed is None:
             self.goals.inside_since=None;self.goals.settle_anchor=None
 
+    ## @brief Record original odometry timing and retain the pose for exact TF pairing.
+    # @param msg Original odometry message whose timestamp and pose revision are retained for
+    #   pairing.
+    # @details Updates stored `last_odom_frame`.
+    # @details Invokes `self.pairing.clear` on the owned/configured resources.
     @timed_input('odom')
     def odom(self, msg):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
@@ -252,20 +320,32 @@ class NavigationBridge(Node):
             self.gate.observe_pair(0,False)
         self.gate.observe('odom', valid, time.monotonic(), self.header_age(msg))
 
+    ## @brief Validate and record freshness of one original IMU message.
+    # @param msg Original IMU message whose finite measurements and source-header age are
+    #   validated.
     @timed_input('imu')
     def imu(self, msg):
         a, g = msg.linear_acceleration, msg.angular_velocity
         self.gate.observe('imu', self.header_valid(msg) and msg.header.frame_id == 'body' and all(math.isfinite(x) for x in (a.x,a.y,a.z,g.x,g.y,g.z)), time.monotonic(), self.header_age(msg))
 
+    ## @brief Validate cloud layout/header evidence before refreshing the LiDAR gate.
+    # @param msg Original PointCloud2 message whose layout and source-header age are validated.
     @timed_input('lidar')
     def cloud(self, msg):
         valid = self.header_valid(msg) and msg.header.frame_id == 'body' and valid_cloud_layout(msg)
         self.gate.observe('lidar', valid, time.monotonic(), self.header_age(msg))
 
+    ## @brief Observe a fresh local path and retain its original request relationship.
+    # @param msg Original local path message whose source time and current request relationship are
+    #   retained.
     def path(self, msg):
         valid = (self.header_valid(msg) and msg.header.stamp.sec*1000000000+msg.header.stamp.nanosec > max(self.goals.stamp_ns,getattr(self,'path_after_ns',0))) and msg.header.frame_id == 'vehicle' and len(msg.poses) > 1 and all(math.isfinite(v) for p in msg.poses for v in (p.pose.position.x,p.pose.position.y,p.pose.position.z))
         self.gate.observe('path', valid, time.monotonic(), self.header_age(msg))
 
+    ## @brief Admit a new stamped operator goal only after pending cancellation is clear.
+    # @param msg Original operator PointStamped goal in its declared coordinate frame.
+    # @details Updates stored `path_recovery_state`, `path_after_ns`.
+    # @details Invokes `self.path_recovery.reset` on the owned/configured resources.
     def goal(self, msg):
         if getattr(self,'far_cancel_pending',False) or getattr(self,'far_cancel_future',None) is not None:
             return
@@ -291,6 +371,10 @@ class NavigationBridge(Node):
             self.path_after_ns=stamp
             self.gate.goal()
 
+    ## @brief Observe only matching current FAR goal/route diagnostics.
+    # @param msg Original FAR diagnostic message whose original-goal identity and status revision
+    #   must match.
+    # @details Updates stored `validated_route_time`, `command_after_ns`.
     def far_status(self, msg):
         age = self.header_age(msg)
         if not self.goal_tf_valid or not self.gate.localization_ready(time.monotonic()) or not math.isfinite(age) or not 0 <= age <= self.far_status_timeout:
@@ -307,6 +391,9 @@ class NavigationBridge(Node):
                     self.gate.clear_request()
                     self.command_after_ns=self.get_clock().now().nanoseconds
 
+    ## @brief Validate the current planner publisher and its monotonic active-state report.
+    # @param msg Original planner heartbeat/active-state message from the current sole graph owner.
+    # @details Updates stored `active_session`, `active_observed_ns`, `active_hint`.
     def active(self, msg):
         try:
             if len(msg.data) > 1024 or self.active_owner_gid is None:
@@ -335,9 +422,19 @@ class NavigationBridge(Node):
         except (ValueError,KeyError,TypeError):
             self.gate.planner_active(False, time.monotonic())
 
+    ## @brief Observe the external stop input without clearing cancellation implicitly.
+    # @param msg Original external stop-state message applied without implicitly clearing
+    #   cancellation.
     def stop(self, msg):
         self.gate.observe('stop', msg.data == 0, time.monotonic())
 
+    ## @brief Revoke the old goal after localization loss and require a new operator goal.
+    # @param request Unused compatibility argument accepted to match the existing callback, adapter
+    #   or regression-fixture signature.
+    # @param response Service response object populated with acceptance and reason details.
+    # @return `response`.
+    # @details Updates stored `goal_after_ns`, `path_recovery_state`.
+    # @details Invokes `self.path_recovery.reset` on the owned/configured resources.
     def invalidate_goal(self, request, response):
         # Soft localization/status loss revokes the old goal, not the explicit
         # X/operator cancel latch. Recovery still requires a new stamped goal.
@@ -351,6 +448,12 @@ class NavigationBridge(Node):
         response.message='old goal revoked; waiting for localization recovery and a new operator goal'
         return response
 
+    ## @brief Latch cancellation, revoke velocity and request bounded FAR cleanup.
+    # @param request Unused compatibility argument accepted to match the existing callback, adapter
+    #   or regression-fixture signature.
+    # @param response Service response object populated with acceptance and reason details.
+    # @return `response`.
+    # @details Updates stored `local_enabled`, `far_cancel_pending`, `far_cancel_retry_at`.
     def cancel(self, request, response):
         self.gate.cancel()
         self.goals.finish('CANCELLED', time.monotonic())
@@ -363,6 +466,13 @@ class NavigationBridge(Node):
         response.message = 'velocity revoked; cancel latched; resume requires a new request/path'
         return response
 
+    ## @brief Clear an acknowledged cancellation and wait for a new goal/request.
+    # @param request Unused compatibility argument accepted to match the existing callback, adapter
+    #   or regression-fixture signature.
+    # @param response Service response object populated with acceptance and reason details.
+    # @return Depending on the accepted/rejected branch: `response`.
+    # @details Updates stored `goal_after_ns`, `local_enabled`.
+    # @details Invokes `self.goals.reset` on the owned/configured resources.
     def resume(self, request, response):
         if self.far_cancel_pending or self.far_cancel_future is not None:
             response.success = False
@@ -376,6 +486,11 @@ class NavigationBridge(Node):
         response.message = 'cancel cleared; external stop retained; waiting for a new goal/path/request in stack mode'
         return response
 
+    ## @brief Service one bounded in-flight FAR cancellation RPC with retry timing.
+    # @param now Current comparison time in seconds, using the same clock domain as the tracked
+    #   deadline.
+    # @details Updates stored `far_cancel_pending`, `far_cancel_future`, `far_cancel_retry_at`,
+    #   `far_cancel_started`.
     def cancel_far_tick(self, now):
         # One bounded in-flight RPC, serviced outside the leg process.
         if self.far_cancel_future is not None:
@@ -399,6 +514,12 @@ class NavigationBridge(Node):
             self.far_cancel_future = self.far_cancel_client.call_async(Trigger.Request())
             self.far_cancel_started = now
 
+    ## @brief Validate the available TF revision, then resolve the same-time chain.
+    # @param odom Original odometry pose sample passed to the same-time vehicle resolver.
+    # @param received_tf Exact original TF pose revision paired with the selected odometry stamp.
+    # @return `vehicle`.
+    # @throws PairLookupError Raised with `'tf_buffer_revision_mismatch'`.
+    # @throws PairLookupError Raised with `'tf_chain_unavailable'`.
     def resolve_vehicle(self, odom, received_tf):
         """Validate the available TF revision, then resolve the same-time chain."""
         stamp = Time(nanoseconds=odom.stamp_ns)
@@ -416,6 +537,12 @@ class NavigationBridge(Node):
             raise PairLookupError('tf_chain_unavailable', str(error)) from error
         return vehicle
 
+    ## @brief Recheck current localization/authority and publish only the gated motion envelope.
+    # @details Updates stored `tick_gap_s`, `last_tick_started_ns`, `localization_batch`,
+    #   `goal_tf_valid`, `last_tf_check`, `pairing_work_s`.
+    # @details Invokes `self.active_pub.publish`, `self.path_recovery.reset`,
+    #   `self.typed_ready_pub.publish`, `self.ready_pub.publish`, `self.cmd_pub.publish` on the
+    #   owned/configured resources.
     def tick(self):
         tick_started_ns=time.monotonic_ns()
         self.tick_gap_s=(tick_started_ns-(self.last_tick_started_ns or tick_started_ns))/1e9
@@ -576,6 +703,8 @@ class NavigationBridge(Node):
         self.last_status_publish = now
         self.status_pub.publish(String(data=json.dumps(dict(localization_batch=getattr(self,'localization_batch',{}), input_timing=self.input_timing.snapshot(), callback_timing=dict(tick_gap_s=self.tick_gap_s,pre_status_work_s=(time.monotonic_ns()-tick_started_ns)/1e9,pairing_work_s=getattr(self,'pairing_work_s',None)), observed_ns=time.monotonic_ns(), goal=self.goals.snapshot(now), session_id=self.session, input_mode=self.gate.mode, navigation_ready=self.gate.localization_ready(now), localization_recovery_good=self.gate.recovery.good if self.gate.recovery else None, path_recovery=self.path_recovery_state, path_recovery_since=self.path_recovery.since, command_enabled=enabled, cancel_latched=self.gate.cancelled, far_cancel_pending=self.far_cancel_pending or self.far_cancel_future is not None, new_goal_required=self.gate.mode=="stack" and not self.gate.goal_received, block_reason=self.gate.block_reason, tf_error=self.tf_error, tf_pair=self.pairing.snapshot(self.get_clock().now().nanoseconds), health_ages={name: None if stamp is None else now-stamp for name,stamp in self.gate.health.items()}, odom_frame=self.last_odom_frame, requested_command=list(self.gate.request_unscaled), command_scale=self.gate.request_scale, command=list(value), base_locked=self.mission_health.base_locked, return_request_ns=self.mission_health.return_request_ns))))
 
+## @brief Spin the gated navigation bridge with explicit signal handling and bounded passive DDS
+#   cleanup.
 def main():
     import os, sys
     from ros_shutdown import close_with_timeout
@@ -583,6 +712,9 @@ def main():
     # Stop spin in the Python thread before destroying DDS handles. The default
     # deferred ROS signal handler can invalidate them during take_message().
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    ## @brief Mark shutdown requested and interrupt the ROS spin loop.
+    # @param unused Unused compatibility argument accepted to match the existing callback, adapter
+    #   or regression-fixture signature.
     def interrupt(*unused):
         nonlocal stopping
         stopping=True
@@ -603,6 +735,7 @@ def main():
         # and forwarding. Do not interrupt resource destruction a second time.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        ## @brief Destroy the bridge node and request ROS context shutdown.
         def cleanup():
             if node is not None:node.destroy_node()
             rclpy.try_shutdown()

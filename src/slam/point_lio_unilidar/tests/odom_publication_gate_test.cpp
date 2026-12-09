@@ -1,9 +1,17 @@
+/**
+ * @file odom_publication_gate_test.cpp
+ * @brief Odom publication gate test assertion fixtures and regression contracts.
+ */
 #include "odom_publication_gate.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
+/**
+ * @brief Run the assertions and fixtures for odom publication gate contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   OdomPublicationGate gate(100.0);
   assert(gate.ShouldPublish(0));

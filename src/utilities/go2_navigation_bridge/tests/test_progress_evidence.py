@@ -1,3 +1,5 @@
+## @file test_progress_evidence.py
+# @brief Known trajectories validate the offline integral, frames and rejection rules.
 """Known trajectories validate the offline integral, frames and rejection rules."""
 import ast
 import csv
@@ -12,7 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from nav_progress_evidence import analyze
 
 
+## @brief Group the progress evidence regression cases and their isolated fixtures.
 class EvidenceTests(unittest.TestCase):
+    ## @brief Write matched synthetic pose/velocity captures with optional turning, gaps or
+    #   duplicate stamps.
+    # @param root Project/model root used to resolve resources and worker imports.
+    # @param turn Operand used in `[stamp, 'aft_mapped', 0.0 if turn else 0.02, 0.0, 0.0, 0.0, 0.0,
+    #   0.2 if turn else 0.0] + [0.001 if j % 7 == 0 else 0.0 for j in range(36)]`.
+    # @param inconsistent Whether the fixture deliberately creates disagreeing source/receipt clock
+    #   evidence.
+    # @param gap Deliberate path/measurement gap configured by this regression fixture.
+    # @param duplicate Whether the fixture repeats an already-observed sample identity.
     def capture(self, root, *, turn=False, inconsistent=False, gap=False, duplicate=False):
         (root/'navigation_profile.yaml').write_text(
             'robot:\n  sensor_offset_x_m: 0.3\n  sensor_offset_y_m: 0.0\n')
@@ -35,6 +47,7 @@ class EvidenceTests(unittest.TestCase):
                 vw.writerow(row)
                 if duplicate and i==50: vw.writerow(row)
 
+    ## @brief Verify translation rotated frame and turn with lever arm.
     def test_translation_rotated_frame_and_turn_with_lever_arm(self):
         for turn in (False,True):
             with tempfile.TemporaryDirectory() as d:
@@ -45,6 +58,7 @@ class EvidenceTests(unittest.TestCase):
                     self.assertLess(window['consistency_residual_m']['max'],1e-6)
                 self.assertFalse(r['suitable_for_threshold_selection'])
 
+    ## @brief Verify detects inconsistent velocity without calling it physical error.
     def test_detects_inconsistent_velocity_without_calling_it_physical_error(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);self.capture(p,inconsistent=True)
@@ -52,6 +66,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertAlmostEqual(r['windows']['1.0']['consistency_residual_m']['median'],.02)
             self.assertFalse(r['ground_truth']);self.assertFalse(r['stationary_confirmed'])
 
+    ## @brief Verify missing duplicate gap and partial rows.
     def test_missing_duplicate_gap_and_partial_rows(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);self.capture(p,gap=True,duplicate=True)
@@ -67,6 +82,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(r['duplicate_velocity_stamps'],1)
             self.assertEqual(r['unmatched_pose_rows'],1)
 
+    ## @brief Verify real recorder callback writes pose before shutdown.
     def test_real_recorder_callback_writes_pose_before_shutdown(self):
         # Execute the actual callback, without importing ROS or creating a node.
         tree=ast.parse((Path(__file__).resolve().parents[1]/'scripts/nav_drift.py').read_text())

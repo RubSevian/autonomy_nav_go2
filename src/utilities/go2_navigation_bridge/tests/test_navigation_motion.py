@@ -1,3 +1,5 @@
+## @file test_navigation_motion.py
+# @brief Motion evidence examples; constants here are synthetic, not robot calibration.
 """Motion evidence examples; constants here are synthetic, not robot calibration."""
 from pathlib import Path
 import sys
@@ -11,8 +13,14 @@ from navigation_motion import MotionEvidence
 from nav_stationary_noise import replay as stationary_replay, long_term_segments
 
 
+## @brief Group the navigation motion regression cases and their isolated fixtures.
 class MotionTests(unittest.TestCase):
+    ## @brief Verify long term distinguishes return from accumulated shift.
     def test_long_term_distinguishes_return_from_accumulated_shift(self):
+        ## @brief Generate 20 seconds of synthetic X motion at 50 ms source-time increments.
+        # @param fn Injected trajectory/measurement function used to generate the regression
+        #   samples.
+        # @return `[(fn(i * 0.05), 0.0, 1000000000 + i * 50000000, 0.0) for i in range(401)]`.
         def points(fn):
             return [(fn(i*.05),0.,1_000_000_000+i*50_000_000,0.) for i in range(401)]
         drift=long_term_segments(points(lambda t:t*.005))[0]
@@ -26,26 +34,37 @@ class MotionTests(unittest.TestCase):
                for i,(x,y,stamp,age) in enumerate(split)]
         self.assertEqual(long_term_segments(split),[])
 
+    ## @brief Replay supplied XY samples into the displacement evaluator at 50 ms measurement
+    #   intervals.
+    # @param evaluator Object exposing `observe` used by this operation.
+    # @param points Ordered metric XY positions replayed at 50 ms measurement intervals.
+    # @param start Operand used in `start + i * 50000000`.
+    # @return `[evaluator.observe(x, y, start + i * 50000000, 0.0) for i, (x, y) in
+    #   enumerate(points)]`.
     def replay(self, evaluator, points, start=1_000_000_000):
         return [evaluator.observe(x,y,start+i*50_000_000,0.) for i,(x,y) in enumerate(points)]
 
+    ## @brief Verify uncalibrated never confirms even large real motion.
     def test_uncalibrated_never_confirms_even_large_real_motion(self):
         results=self.replay(MotionEvidence(),[(i*.01,0.) for i in range(100)])
         self.assertTrue(all(not r.confirmed for r in results))
         self.assertEqual(results[-1].reason,'UNCALIBRATED')
 
+    ## @brief Verify small translation detected without ten centimetres.
     def test_small_translation_detected_without_ten_centimetres(self):
         m=MotionEvidence(noise_bound_m=.008)
         results=self.replay(m,[(i*.001,0.) for i in range(60)])
         self.assertTrue(any(r.confirmed for r in results))
         self.assertLess(results[-1].displacement_m,.03)
 
+    ## @brief Verify jitter and isolated outlier do not confirm.
     def test_jitter_and_isolated_outlier_do_not_confirm(self):
         points=[(.002*(-1)**i,.001*(-1)**(i//2)) for i in range(120)]
         points[50]=(.01,0.)
         results=self.replay(MotionEvidence(noise_bound_m=.008),points)
         self.assertFalse(any(r.confirmed for r in results))
 
+    ## @brief Verify duplicate cannot complete confirmation.
     def test_duplicate_cannot_complete_confirmation(self):
         m=MotionEvidence(noise_bound_m=.008)
         for i in range(100):
@@ -56,6 +75,7 @@ class MotionTests(unittest.TestCase):
             self.assertEqual(m.observe(i*.001,0.,1_000_000_000+i*50_000_000,0.).reason,
                              'DUPLICATE_SAMPLE')
 
+    ## @brief Verify jump stale revision and gap clear history.
     def test_jump_stale_revision_and_gap_clear_history(self):
         for cause in ('jump','stale','revision','gap'):
             m=MotionEvidence(noise_bound_m=.008)
@@ -69,15 +89,18 @@ class MotionTests(unittest.TestCase):
             self.assertFalse(r.confirmed)
             self.assertLessEqual(len(m.history),1)
 
+    ## @brief Verify turn in place has no translation.
     def test_turn_in_place_has_no_translation(self):
         self.assertFalse(any(r.confirmed for r in self.replay(
             MotionEvidence(noise_bound_m=.008),[(0.,0.)]*100)))
 
+    ## @brief Verify small motion inside noise is unknown not proven stationary.
     def test_small_motion_inside_noise_is_unknown_not_proven_stationary(self):
         results=self.replay(MotionEvidence(noise_bound_m=.03),[(i*.001,0.) for i in range(60)])
         self.assertEqual(results[-1].reason,'WITHIN_NOISE_ENVELOPE')
         self.assertFalse(results[-1].confirmed)
 
+    ## @brief Verify bounded memory and bad configuration.
     def test_bounded_memory_and_bad_configuration(self):
         m=MotionEvidence(noise_bound_m=.008,capacity=6)
         results=self.replay(m,[(0.,0.)]*100)
@@ -87,6 +110,7 @@ class MotionTests(unittest.TestCase):
                        {'noise_bound_m':True},{'endpoint_s':1.},{'capacity':True}):
             with self.assertRaises(ValueError):MotionEvidence(**kwargs)
 
+    ## @brief Verify stationary holdout failure is not hidden by retuning.
     def test_stationary_holdout_failure_is_not_hidden_by_retuning(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)

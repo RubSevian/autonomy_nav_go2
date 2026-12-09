@@ -1,9 +1,17 @@
+/**
+ * @file stage_timing_test.cpp
+ * @brief Stage timing test assertion fixtures and regression contracts.
+ */
 #include "stage_timing.hpp"
 #include <cassert>
 #include <chrono>
 #include <sstream>
 #include <thread>
 
+/**
+ * @brief Run the assertions and fixtures for stage timing contracts.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main() {
   point_lio::StageTiming first, second;
   {

@@ -1,11 +1,21 @@
+/**
+ * @file goal_approach.h
+ * @brief Goal approach interfaces, state and value helpers.
+ */
 #pragma once
 #include <cmath>
 #include <limits>
 
 // Pure decision layer: never grants collision clearance. ROUTE still requires
 // a newly validated graph path and local-planner obstacle checks.
+/**
+ * @brief Original-goal approach and safe adjusted-route continuation decision state.
+ */
 class GoalApproach {
  public:
+  /**
+   * @brief Decision states and diagnostic values.
+   */
   enum class Decision { ROUTE, CORRECTION_WAIT, CORRECTION_REJECTED,
                         ADJUSTED_WAIT, CONTINUE_ROUTE, ARRIVAL_HOLD };
   double max_adjustment = .8;
@@ -14,7 +24,23 @@ class GoalApproach {
   double follower_stop_distance = .2;
   double continuation_margin = .01;
 
+  /**
+   * @brief Clear the current episode state so previous observations cannot complete a new episode.
+   */
   void Reset() { valid_ = false; near_seen_ = false; ready_at_ = 0.; }
+  /**
+   * @brief Update this episode from the supplied measurements and return its current decision.
+   * @param[in] now Current control time; use the same monotonic clock domain as the retained
+   *   timestamps.
+   * @param[in] x X value in the representation given by `double x`.
+   * @param[in] y Y value in the representation given by `double y`.
+   * @param[in] ax Ax value in the representation given by `double ax`.
+   * @param[in] ay Ay value in the representation given by `double ay`.
+   * @param[in] bx Bx value in the representation given by `double bx`.
+   * @param[in] by By value in the representation given by `double by`.
+   * @param[in] tolerance Tolerance value in the representation given by `double tolerance`.
+   * @return The `Decision` result computed from the accepted input values.
+   */
   Decision Update(double now, double x, double y, double ax, double ay,
                   double bx, double by, double tolerance) {
     if (!std::isfinite(now) || !std::isfinite(x) || !std::isfinite(y) ||

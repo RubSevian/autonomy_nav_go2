@@ -1,3 +1,5 @@
+## @file real_navigation.launch.py
+# @brief Sensor/planner side only. Existing R3 launch is started separately by operator.
 """Sensor/planner side only. Existing R3 launch is started separately by operator."""
 from pathlib import Path
 import math
@@ -10,6 +12,18 @@ from launch.conditions import IfCondition
 from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
 
+## @brief Validate the requested stage and build sensor, localization and planning actions from one
+#   common profile.
+# @param context ROS launch context used to resolve declared launch substitutions.
+# @return Depending on the accepted/rejected branch: `[Node(package='go2_navigation_bridge',
+#   executable='go2_navigation_bridge.py', parameters=[dict(bridge_params,
+#   input_mode='command_test')], output='screen')]`, `actions`.
+# @throws ValueError Raised with `'Unknown navigation stage: ' + stage`.
+# @throws ValueError Raised with `'Sensor offsets must be finite'`.
+# @throws ValueError Raised with `'observe_only must be true or false'`.
+# @throws ValueError Raised with `'Normal NAV requires bounded_common_v1 clock mapping'`.
+# @throws ValueError Raised with `'Real IMU calibration file required: ' + str(calibration)`.
+# @throws ValueError Raised with `'Calibration must contain eight finite bias/projection values'`.
 def _stack(context):
     get = lambda name: LaunchConfiguration(name).perform(context)
     stage = get('stage')
@@ -92,6 +106,15 @@ def _stack(context):
                             sigterm_timeout=str(recording['shutdown_timeout_s']), sigkill_timeout=str(recording['shutdown_timeout_s'])))
     return actions
 
+## @brief Build the ROS launch description from the configured package resources.
+# @return Result of `LaunchDescription([DeclareLaunchArgument('stage',
+#   default_value='localization'), DeclareLaunchArgument('rviz', default_value='false'),
+#   DeclareLaunchArgument('observe_only', default_value='false'),
+#   DeclareLaunchArgument('calibration_path', default_value=str(Path.home() /
+#   'Desktop/imu_calib_data.yaml')), DeclareLaunchArgument('profile_path',
+#   default_value=str(Path(get_package_share_directory('go2_navigation_bridge')) /
+#   'config/real_navigation.yaml')), DeclareLaunchArgument('sensor_offset_x', default_value=''),
+#   DeclareLaunchArgument('sensor_offset_y', default_value=''), OpaqueFunction(function=_stack)])`.
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('stage',default_value='localization'),

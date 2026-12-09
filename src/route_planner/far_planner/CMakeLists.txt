@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for far_planner.
 cmake_minimum_required(VERSION 3.5)
 project(far_planner)
 

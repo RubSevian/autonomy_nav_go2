@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for sensor_scan_generation.
 cmake_minimum_required(VERSION 3.5)
 project(sensor_scan_generation)
 

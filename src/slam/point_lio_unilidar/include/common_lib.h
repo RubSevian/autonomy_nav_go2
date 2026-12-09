@@ -1,3 +1,7 @@
+/**
+ * @file common_lib.h
+ * @brief Common lib interfaces, state and value helpers.
+ */
 #ifndef COMMON_LIB_H
 #define COMMON_LIB_H
 
@@ -24,12 +28,49 @@ using namespace Eigen;
 #define NUM_MATCH_POINTS    (5)
 #define MAX_MEAS_DIM        (10000)
 
+/**
+ * @def VEC_FROM_ARRAY
+ * @brief Expand the first three indexed elements as an Eigen-compatible initializer sequence.
+ * @param v Indexable array with at least three elements; expressions may be evaluated repeatedly.
+ */
 #define VEC_FROM_ARRAY(v)        v[0],v[1],v[2]
+/**
+ * @def VEC_FROM_ARRAY_SIX
+ * @brief Expand the first six indexed elements as an initializer sequence.
+ * @param v Indexable array with at least six elements; expressions may be evaluated repeatedly.
+ */
 #define VEC_FROM_ARRAY_SIX(v)        v[0],v[1],v[2],v[3],v[4],v[5]
+/**
+ * @def MAT_FROM_ARRAY
+ * @brief Expand the first nine indexed elements in their existing array order.
+ * @param v Indexable array with at least nine elements; expressions may be evaluated repeatedly.
+ */
 #define MAT_FROM_ARRAY(v)        v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8]
+/**
+ * @def CONSTRAIN
+ * @brief Select the scalar clamped to the supplied bounds using the legacy conditional expression.
+ * @param v Scalar expression to constrain; may be evaluated more than once.
+ * @param min Lower inclusive bound expression.
+ * @param max Upper inclusive bound expression.
+ */
 #define CONSTRAIN(v,min,max)     ((v>min)?((v<max)?v:max):min)
+/**
+ * @def ARRAY_FROM_EIGEN
+ * @brief Expand the contiguous Eigen storage begin/end pointers for range construction.
+ * @param mat Eigen object whose data pointer, row count and column count define the storage range.
+ */
 #define ARRAY_FROM_EIGEN(mat)    mat.data(), mat.data() + mat.rows() * mat.cols()
+/**
+ * @def STD_VEC_FROM_EIGEN
+ * @brief Copy contiguous Eigen scalar storage into a new standard vector.
+ * @param mat Eigen object supplying its scalar type, data pointer and dimensions.
+ */
 #define STD_VEC_FROM_EIGEN(mat)  vector<decltype(mat)::Scalar> (mat.data(), mat.data() + mat.rows() * mat.cols())
+/**
+ * @def DEBUG_FILE_DIR
+ * @brief Form a filename under the build-configured ROOT_DIR/Log directory.
+ * @param name Diagnostic file name appended after the Log directory separator.
+ */
 #define DEBUG_FILE_DIR(name)     (string(string(ROOT_DIR) + "Log/"+ name))
 
 // 常用的PCL点类型、点云类型、点向量
@@ -45,9 +86,31 @@ typedef Matrix3d M3D;
 typedef Vector3f V3F;
 typedef Matrix3f M3F;
 
+/**
+ * @def MD
+ * @brief Name a fixed-dimension double-precision Eigen matrix type.
+ * @param a Compile-time matrix row count.
+ * @param b Compile-time matrix column count.
+ */
 #define MD(a,b)  Matrix<double, (a), (b)>
+/**
+ * @def VD
+ * @brief Name a fixed-dimension double-precision Eigen column-vector type.
+ * @param a Compile-time vector element count.
+ */
 #define VD(a)    Matrix<double, (a), 1>
+/**
+ * @def MF
+ * @brief Name a fixed-dimension single-precision Eigen matrix type.
+ * @param a Compile-time matrix row count.
+ * @param b Compile-time matrix column count.
+ */
 #define MF(a,b)  Matrix<float, (a), (b)>
+/**
+ * @def VF
+ * @brief Name a fixed-dimension single-precision Eigen column-vector type.
+ * @param a Compile-time vector element count.
+ */
 #define VF(a)    Matrix<float, (a), 1>
 
 const M3D Eye3d(M3D::Identity());
@@ -55,8 +118,14 @@ const M3F Eye3f(M3F::Identity());
 const V3D Zero3d(0, 0, 0);
 const V3F Zero3f(0, 0, 0);
 
+/**
+ * @brief Measure group state and value representation used by this component.
+ */
 struct MeasureGroup     // Lidar data and imu dates for the curent process
 {
+    /**
+     * @brief Construct MeasureGroup from the supplied dependencies and initial configuration.
+     */
     MeasureGroup()
     {
         lidar_beg_time = 0.0;
@@ -70,18 +139,35 @@ struct MeasureGroup     // Lidar data and imu dates for the curent process
     deque<sensor_msgs::msg::Imu::ConstSharedPtr> imu;  // IMU队列
 };
 
+/**
+ * @brief Compute Euclidean distance between the supplied point samples.
+ * @param[in] p1 P1 exposing `x`, `y`, `z`.
+ * @param[in] p2 P2 exposing `x`, `y`, `z`.
+ * @return Current `d` value.
+ */
 template <typename T>
 T calc_dist(PointType p1, PointType p2){
     T d = (p1.x - p2.x) * (p1.x - p2.x) + (p1.y - p2.y) * (p1.y - p2.y) + (p1.z - p2.z) * (p1.z - p2.z);
     return d;
 }
 
+/**
+ * @brief Compute Euclidean distance between the supplied point samples.
+ * @param[in] p1 Callable invoked by this operation for p1.
+ * @param[in] p2 P2 exposing `x`, `y`, `z`.
+ * @return Current `d` value.
+ */
 template <typename T>
 T calc_dist(Eigen::Vector3d p1, PointType p2){
     T d = (p1(0) - p2.x) * (p1(0) - p2.x) + (p1(1) - p2.y) * (p1(1) - p2.y) + (p1(2) - p2.z) * (p1(2) - p2.z);
     return d;
 }
 
+/**
+ * @brief Group cloud samples by their retained point-time ordering.
+ * @param[in] point_cloud Point cloud exposing `points`.
+ * @return Current `time_seq` value.
+ */
 template<typename T>
 std::vector<int> time_compressing(const PointCloudXYZI::Ptr &point_cloud)
 {
@@ -117,6 +203,18 @@ solve: A0*x0 = b0
 where A0_i = [x_i, y_i, z_i], x0 = [A/D, B/D, C/D]^T, b0 = [-1, ..., -1]^T
 normvec:  normalized x0
 */
+/**
+ * @brief Fit a local surface normal and reject points outside the supplied residual threshold.
+ *
+ * @details /* comment plane equation: Ax + By + Cz + D = 0 convert to: A/D*x + B/D*y + C/D*z = -1
+ *   solve: A0*x0 = b0 where A0_i = [x_i, y_i, z_i], x0 = [A/D, B/D, C/D]^T, b0 = [-1, ..., -1]^T
+ *   normvec:  normalized x0
+ * @param[in,out] normvec Normvec exposing `normalize`.
+ * @param[in] point Point geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] threshold Threshold value in the representation given by `const T &threshold`.
+ * @param[in] point_num Point num value in the representation given by `const int &point_num`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 template<typename T>
 bool esti_normvector(Matrix<T, 3, 1> &normvec, const PointVector &point, const T &threshold, const int &point_num)
 {
@@ -145,6 +243,13 @@ bool esti_normvector(Matrix<T, 3, 1> &normvec, const PointVector &point, const T
     return true;
 }
 
+/**
+ * @brief Fit local plane coefficients and check the supplied point residual bound.
+ * @param pca_result Callable invoked by this operation for pca result.
+ * @param[in] point Point geometry in the coordinate system of the other supplied geometry values.
+ * @param[in] threshold Threshold value in the representation given by `const T &threshold`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 template<typename T>
 bool esti_plane(Matrix<T, 4, 1> &pca_result, const PointVector &point, const T &threshold)
 {
@@ -179,11 +284,22 @@ bool esti_plane(Matrix<T, 4, 1> &pca_result, const PointVector &point, const T &
     return true;
 }
 
+/**
+ * @brief Read the current time in sec.
+ * @param[in] time Time value in the representation given by `const builtin_interfaces::msg::Time
+ *   &time`.
+ * @return The result of `rclcpp::Time(time).seconds()`.
+ */
 inline double get_time_in_sec(const builtin_interfaces::msg::Time &time)
 {
     return rclcpp::Time(time).seconds();
 }
 
+/**
+ * @brief Read the current ros time.
+ * @param[in] timestamp Timestamp value in the representation given by `double timestamp`.
+ * @return The result of `rclcpp::Time(sec, nanosec)`.
+ */
 inline rclcpp::Time get_ros_time(double timestamp)
 {
     int32_t sec = std::floor(timestamp);

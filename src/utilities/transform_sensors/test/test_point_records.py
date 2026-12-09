@@ -1,3 +1,5 @@
+## @file test_point_records.py
+# @brief Exercise offline regressions for point records.
 # Copyright (c) 2026 RubSevian
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -28,7 +30,9 @@ from transform_sensors.point_records import PointRecords
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+## @brief Group the point records regression cases and their isolated fixtures.
 class PointRecordsTest(unittest.TestCase):
+    ## @brief Verify padding fields order and owned storage survive selection.
     def test_padding_fields_order_and_owned_storage_survive_selection(self):
         dtype = np.dtype(
             {
@@ -59,6 +63,7 @@ class PointRecordsTest(unittest.TestCase):
         records.points['x'] = 100.0
         self.assertEqual(selected['x'].tolist(), [6.0, 8.0])
 
+    ## @brief Verify empty selection and invalid layout.
     def test_empty_selection_and_invalid_layout(self):
         points = np.zeros(2, dtype=[('x', 'f4'), ('time', 'f4')])
         records = PointRecords(points)

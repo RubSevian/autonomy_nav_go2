@@ -1,3 +1,7 @@
+/**
+ * @file teleop_panel.cpp
+ * @brief Teleop panel component implementation and executable support.
+ */
 #include "drive_widget.h"
 #include "teleop_panel.h"
 #include <rclcpp/time.hpp>
@@ -5,6 +9,10 @@
 namespace teleop_rviz_plugin_plus
 {
 
+/**
+ * @brief Construct TeleopPanel from the supplied dependencies and initial configuration.
+ * @param parent Unused by this implementation; retained by the declared interface.
+ */
 TeleopPanel::TeleopPanel( QWidget* parent )
   : rviz_common::Panel( parent )
   , linear_velocity_( 0 )
@@ -57,6 +65,9 @@ TeleopPanel::TeleopPanel( QWidget* parent )
   drive_widget_->setEnabled( true );
 }
 
+/**
+ * @brief Handle the first operator-panel button action.
+ */
 void TeleopPanel::pressButton1()
 {
   if (rclcpp::ok() && velocity_publisher_->get_subscription_count() > 0)
@@ -66,6 +77,9 @@ void TeleopPanel::pressButton1()
   }
 }
 
+/**
+ * @brief Handle the second operator-panel button action.
+ */
 void TeleopPanel::pressButton2()
 {
   if (rclcpp::ok() && velocity_publisher_->get_subscription_count() > 0)
@@ -99,6 +113,9 @@ void TeleopPanel::pressButton2()
   }
 }
 
+/**
+ * @brief Handle the third operator-panel button action.
+ */
 void TeleopPanel::pressButton3()
 {
   if (rclcpp::ok() && read_publisher_->get_subscription_count() > 0)
@@ -111,6 +128,9 @@ void TeleopPanel::pressButton3()
   }
 }
 
+/**
+ * @brief Handle the fourth operator-panel button action.
+ */
 void TeleopPanel::pressButton4()
 {
   if (rclcpp::ok() && save_publisher_->get_subscription_count() > 0)
@@ -132,6 +152,10 @@ void TeleopPanel::pressButton4()
   } 
 }
 
+/**
+ * @brief Apply the first operator-panel checkbox selection.
+ * @param[in] val Val value in the representation given by `int val`.
+ */
 void TeleopPanel::clickBox1(int val)
 {
   if (rclcpp::ok() && attemptable_publisher_->get_subscription_count() > 0)
@@ -142,6 +166,10 @@ void TeleopPanel::clickBox1(int val)
   }
 }
 
+/**
+ * @brief Apply the second operator-panel checkbox selection.
+ * @param[in] val Val value in the representation given by `int val`.
+ */
 void TeleopPanel::clickBox2(int val)
 {
   if (rclcpp::ok() && update_publisher_->get_subscription_count() > 0)
@@ -152,6 +180,12 @@ void TeleopPanel::clickBox2(int val)
   }
 }
 
+/**
+ * @brief Replace the configured vel.
+ * @param[in] lin Lin value in the representation given by `float lin`.
+ * @param[in] ang Ang value in the representation given by `float ang`.
+ * @param[in] pre Whether pre is selected for this operation.
+ */
 void TeleopPanel::setVel(float lin, float ang, bool pre)
 {
   linear_velocity_ = lin;
@@ -159,6 +193,9 @@ void TeleopPanel::setVel(float lin, float ang, bool pre)
   mouse_pressed_ = pre;
 }
 
+/**
+ * @brief Publish the current operator velocity request.
+ */
 void TeleopPanel::sendVel()
 {
   if (rclcpp::ok() && velocity_publisher_->get_subscription_count() > 0 && (mouse_pressed_ || mouse_pressed_sent_))
@@ -194,11 +231,19 @@ void TeleopPanel::sendVel()
   }
 }
 
+/**
+ * @brief Write this component configuration to the supplied destination.
+ * @param[in] config Configuration defining this instance limits, timing and transport behavior.
+ */
 void TeleopPanel::save(rviz_common::Config config) const
 {
   rviz_common::Panel::save(config);
 }
 
+/**
+ * @brief Read this component configuration from the supplied source.
+ * @param[in] config Configuration defining this instance limits, timing and transport behavior.
+ */
 void TeleopPanel::load(const rviz_common::Config& config)
 {
   rviz_common::Panel::load(config);

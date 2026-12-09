@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for graph_decoder.
 cmake_minimum_required(VERSION 3.5)
 project(graph_decoder)
 

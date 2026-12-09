@@ -1,3 +1,5 @@
+## @file CMakeLists.txt
+# @brief Define build, install and optional regression targets for teleop_rviz_plugin.
 cmake_minimum_required(VERSION 3.5)
 project(teleop_rviz_plugin)
 

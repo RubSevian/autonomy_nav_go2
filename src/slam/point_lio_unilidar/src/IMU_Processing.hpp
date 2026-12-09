@@ -1,3 +1,7 @@
+/**
+ * @file IMU_Processing.hpp
+ * @brief Imu processing interfaces, state and value helpers.
+ */
 #include <cmath>
 #include <math.h>
 #include <deque>
@@ -26,17 +30,48 @@
 #include <geometry_msgs/msg/vector3.hpp>
 
 
+/**
+ * @brief IMU initialization and synchronized LiDAR/IMU measurement processing.
+ */
 class ImuProcess
 {
  public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
+  /**
+   * @brief Construct ImuProcess from the supplied dependencies and initial configuration.
+   * @param[in] init_samples Init samples value in the representation given by `int init_samples`.
+   */
   explicit ImuProcess(int init_samples = 100);
+  /**
+   * @brief Release the resources owned by this ImuProcess instance.
+   */
   ~ImuProcess();
-  
+
+  /**
+   * @brief Clear the current episode state so previous observations cannot complete a new episode.
+   */
   void Reset();
+  /**
+   * @brief Clear the current episode state so previous observations cannot complete a new episode.
+   * @param[in] start_timestamp Start timestamp value in the representation given by `double
+   *   start_timestamp`.
+   * @param[in] lastimu Lastimu value in the representation given by `const
+   *   sensor_msgs::msg::Imu::ConstSharedPtr &lastimu`.
+   */
   void Reset(double start_timestamp, const sensor_msgs::msg::Imu::ConstSharedPtr &lastimu);
+  /**
+   * @brief Process the supplied synchronized measurement group and update its output cloud.
+   * @param[in] meas Meas exposing `lidar`, `imu`.
+   * @param[in] pcl_un_ Pcl un geometry in the coordinate system of the other supplied geometry
+   *   values.
+   */
   void Process(const MeasureGroup &meas, PointCloudXYZI::Ptr pcl_un_);
+  /**
+   * @brief Replace the configured init.
+   * @param tmp_gravity Tmp gravity exposing `norm`.
+   * @param[in,out] rot Rot geometry in the coordinate system of the other supplied geometry values.
+   */
   void Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot);
 
   ofstream fout_imu;
@@ -49,6 +84,10 @@ class ImuProcess
   bool   gravity_align_ = false;
 
  private:
+  /**
+   * @brief Initialize the IMU statistics and estimator state from the supplied measurement group.
+   * @param[in] meas Meas exposing `imu`.
+   */
   void IMU_init(const MeasureGroup &meas);
   V3D mean_gyr;
   const int init_samples_;
@@ -56,6 +95,11 @@ class ImuProcess
   std::optional<int64_t> last_init_stamp_ns_;
 };
 
+/**
+ * @brief Construct ImuProcess from the supplied dependencies and initial configuration.
+ * @param[in] init_samples Init samples value in the representation given by `int init_samples`.
+ * @throws std::invalid_argument when its explicit validation or runtime guard fails.
+ */
 ImuProcess::ImuProcess(int init_samples) : init_samples_(init_samples)
 {
   if (init_samples < 1) throw std::invalid_argument("mapping.imu_init_samples must be positive");
@@ -65,8 +109,14 @@ ImuProcess::ImuProcess(int init_samples) : init_samples_(init_samples)
   mean_gyr      = V3D(0, 0, 0);
 }
 
+/**
+ * @brief Release the resources owned by this ImuProcess instance.
+ */
 ImuProcess::~ImuProcess() {}
 
+/**
+ * @brief Clear the current episode state so previous observations cannot complete a new episode.
+ */
 void ImuProcess::Reset() 
 {
   printf("Reset ImuProcess\n");
@@ -80,6 +130,10 @@ void ImuProcess::Reset()
   gravity_align_ = false;
 }
 
+/**
+ * @brief Initialize the IMU statistics and estimator state from the supplied measurement group.
+ * @param[in] meas Meas exposing `imu`.
+ */
 void ImuProcess::IMU_init(const MeasureGroup &meas)
 {
   /** 1. initializing the gravity, gyro bias, acc and gyro covariance
@@ -105,6 +159,12 @@ void ImuProcess::IMU_init(const MeasureGroup &meas)
   std::cout << "IMU unique initialization samples: " << init_iter_num << "/" << init_samples_ << std::endl;
 }
 
+/**
+ * @brief Process the supplied synchronized measurement group and update its output cloud.
+ * @param[in] meas Meas exposing `lidar`, `imu`.
+ * @param[in] cur_pcl_un_ Cur pcl un geometry in the coordinate system of the other supplied
+ *   geometry values.
+ */
 void ImuProcess::Process(const MeasureGroup &meas, PointCloudXYZI::Ptr cur_pcl_un_)
 {  
   // if (imu_need_init_){
@@ -156,6 +216,11 @@ void ImuProcess::Process(const MeasureGroup &meas, PointCloudXYZI::Ptr cur_pcl_u
   }
 }
 
+/**
+ * @brief Replace the configured init.
+ * @param tmp_gravity Tmp gravity exposing `norm`.
+ * @param[in,out] rot Rot geometry in the coordinate system of the other supplied geometry values.
+ */
 void ImuProcess::Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot)
 {
   /** 1. initializing the gravity, gyro bias, acc and gyro covariance

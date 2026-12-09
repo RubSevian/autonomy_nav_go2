@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+## @file nav_motion_analyze.py
+# @brief Offline velocity/mission-base-motion analysis. Never starts ROS or sends goals.
 """Offline velocity/mission-base-motion analysis. Never starts ROS or sends goals."""
 import argparse
 import bisect
@@ -15,11 +17,20 @@ HOME_RESULTS = {'GRASP_PRESUMED_SUCCESS', 'TARGET_NOT_GRASPED', 'OBJECT_NOT_FOUN
                 'GRASP_UNREACHABLE', 'MISSION_COMPLETED_UNVERIFIED'}
 
 
+## @brief Build the skew-symmetric cross-product matrix of a three-vector.
+# @param v Vector/command values consumed by the existing transform or publishing helper.
+# @return Result of `np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])`.
 def skew(v):
     x, y, z = v
     return np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
 
 
+## @brief Convert a quaternion to its rotation matrix.
+# @param q Quaternion components in the convention explicitly used by this transform helper.
+# @return Result of `np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+#   [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y
+#   * z + x * w), 1 - 2 * (x * x + y * y)]])`.
+# @throws ValueError Raised with `'invalid quaternion'`.
 def rotation(q):
     q = np.asarray(q, dtype=float)
     norm = float(q @ q)
@@ -31,6 +42,17 @@ def rotation(q):
                      [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
 
 
+## @brief Fixed reference-point change, with angular/linear cross covariance.
+# @param value Six-component sensor-reference twist: linear XYZ metres/second then angular XYZ
+#   radians/second.
+# @param covariance Symmetric six-by-six twist covariance transformed with the same
+#   sensor-to-vehicle lever arm.
+# @param sensor_to_vehicle Metric XYZ lever arm from the sensor reference point to the vehicle
+#   reference point.
+# @return Tuple containing `transform @ value`, `transform @ covariance @ transform.T`.
+# @throws ValueError Raised with `'nonfinite velocity'`.
+# @throws ValueError Raised with `'asymmetric covariance'`.
+# @throws ValueError Raised with `'indefinite covariance'`.
 def vehicle_velocity(value, covariance, sensor_to_vehicle):
     """Fixed reference-point change, with angular/linear cross covariance."""
     transform = np.eye(6)
@@ -46,6 +68,9 @@ def vehicle_velocity(value, covariance, sensor_to_vehicle):
     return transform @ value, transform @ covariance @ transform.T
 
 
+## @brief Iterate parsed JSON records from the supplied capture file.
+# @param path Input/output filesystem path used by the operation.
+# @return Generator yielding `json.loads(line)`.
 def json_lines(path):
     if not path.exists():
         return
@@ -57,6 +82,11 @@ def json_lines(path):
                 continue  # A crash may leave a partial final record.
 
 
+## @brief Merge captured and journal mission-state records in observed-monotonic order.
+# @param status Recorded status rows or mapping used to reconstruct mission evidence.
+# @param journal Optional mission journal used to reconstruct explicit state/attempt timing
+#   evidence.
+# @return Result of `sorted(result, key=lambda d: d.get('observed_ns', 0))`.
 def mission_records(status, journal=None):
     result = []
     for row in status:
@@ -73,6 +103,10 @@ def mission_records(status, journal=None):
     return sorted(result, key=lambda d: d.get('observed_ns', 0))
 
 
+## @brief Extract manipulation windows and outcomes using current FSM boundaries or legacy state
+#   events.
+# @param records Ordered recorded mission/status evidence used to identify time windows.
+# @return Result of `list(windows.values())`.
 def manipulation_windows(records):
     windows = {}
     for d in records:
@@ -94,6 +128,9 @@ def manipulation_windows(records):
     return list(windows.values())
 
 
+## @brief Describe the supplied measurements with bounded aggregate statistics.
+# @param values Numeric measurement sequence summarized after finite-value filtering.
+# @return Depending on the accepted/rejected branch: `dict(...)`.
 def summary(values):
     a = np.asarray(values, dtype=float)
     if not a.size:
@@ -102,6 +139,9 @@ def summary(values):
                 p95=float(np.percentile(a, 95)), max=float(a.max()))
 
 
+## @brief Extract individual mission-attempt scan-to-home windows and recorded terminal outcomes.
+# @param records Ordered recorded mission/status evidence used to identify time windows.
+# @return Result of `list(windows.values())`.
 def attempt_windows(records):
     windows={}
     for record in records:
@@ -120,6 +160,15 @@ def attempt_windows(records):
     return list(windows.values())
 
 
+## @brief Measure relative odometry displacement while rejecting timing gaps, frame changes and
+#   discontinuities.
+# @param samples Recorded measurement samples with their original timestamps.
+# @param start_ns Timestamp/duration in nanoseconds; preserve the clock domain of the associated
+#   source/deadline.
+# @param end_ns Timestamp/duration in nanoseconds; preserve the clock domain of the associated
+#   source/deadline.
+# @param max_gap_s Maximum accepted gap in seconds between qualified measurement samples.
+# @return Depending on the accepted/rejected branch: `dict(...)`.
 def interval_metrics(samples, start_ns, end_ns, max_gap_s=.5):
     selected = [s for s in samples if start_ns <= s['t'] <= end_ns]
     if len(selected) < 2:
@@ -149,6 +198,19 @@ def interval_metrics(samples, start_ns, end_ns, max_gap_s=.5):
         yaw_range_deg=float(np.degrees(yaw.max()-yaw.min())))
 
 
+## @brief Analyze captured reference-point motion and covariance against explicit mission/attempt
+#   windows.
+# @param capture Directory containing the recorded profile, odometry, velocity and diagnostic
+#   evidence.
+# @param journal Optional mission journal used to reconstruct explicit state/attempt timing
+#   evidence.
+# @param output Destination stream/path used for the recorded diagnostic results.
+# @param plot Whether offline analysis should also write the configured figures.
+# @return `result`.
+# @throws ValueError Raised with `'invalid pose'`.
+# @throws ValueError Raised with `'nonfinite pose'`.
+# @throws ValueError Raised with `'invalid stamp'`.
+# @throws ValueError Raised with `'velocity frame'`.
 def analyze(capture, *, journal=None, output=None, plot=False):
     output = output or capture
     output.mkdir(parents=True, exist_ok=True)
@@ -324,6 +386,8 @@ def analyze(capture, *, journal=None, output=None, plot=False):
     return result
 
 
+## @brief Parse offline capture-analysis options, write motion analysis and print sample/continuity
+#   summaries.
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('capture',type=Path)
     parser.add_argument('--mission-journal',type=Path);parser.add_argument('--output',type=Path)

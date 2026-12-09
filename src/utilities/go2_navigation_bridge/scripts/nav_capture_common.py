@@ -1,3 +1,5 @@
+## @file nav_capture_common.py
+# @brief Capture bounded launch resource and navigation diagnostic records.
 import heapq
 import json
 import math
@@ -5,6 +7,10 @@ import os
 from pathlib import Path
 import time
 
+## @brief Find the editable source recording profile before falling back to the installed package
+#   profile.
+# @return Depending on the accepted/rejected branch: `candidate`,
+#   `Path(get_package_share_directory('go2_navigation_bridge')) / 'config/real_navigation.yaml'`.
 def default_recording_profile():
     # Source and installed scripts share the workspace ancestor. Read the same
     # editable source YAML as the normal NAV launch, without rebuilding for edits.
@@ -14,6 +20,17 @@ def default_recording_profile():
     from ament_index_python.packages import get_package_share_directory
     return Path(get_package_share_directory('go2_navigation_bridge'))/'config/real_navigation.yaml'
 
+## @brief Validate bounded recording duration, capacity, stationary windows and diagnostic sampling
+#   periods.
+# @param path Input/output filesystem path used by the operation.
+# @return `config`.
+# @throws ValueError Raised with `key`.
+# @throws ValueError Raised with `'Recording duration/capacity outside existing bounds'`.
+# @throws ValueError Raised with `'Inconsistent stationary windows'`.
+# @throws ValueError Raised with `'Output prefix must be one filename component'`.
+# @throws ValueError Raised with `'point_lio_timing_topic'`.
+# @throws ValueError Raised with `'resource_period_s must be 1..10 seconds'`.
+# @throws ValueError Raised with `'status_period_s must be positive'`.
 def recording_config(path):
     import yaml
     config=yaml.safe_load(Path(path).read_text())['recording']
@@ -41,8 +58,13 @@ def recording_config(path):
     return config
 
 
+## @brief Read-only CPU, memory and scheduling evidence for the ROS launch.
 class LaunchResourceSampler:
     """Read-only CPU, memory and scheduling evidence for the ROS launch."""
+    ## @brief Prepare launch-tree procfs sampling with PID-start-time and CPU-tick baselines.
+    # @param root_pid Root launch PID whose owned process tree is sampled.
+    # @param proc Procfs root used for process/resource observation; injectable for offline
+    #   fixtures.
     def __init__(self, root_pid=None, proc=Path('/proc')):
         self.root_pid=os.getppid() if root_pid is None else root_pid
         self.proc=Path(proc)
@@ -50,6 +72,11 @@ class LaunchResourceSampler:
         self.ticks=os.sysconf('SC_CLK_TCK')
         self.page_kib=os.sysconf('SC_PAGE_SIZE')/1024
 
+    ## @brief Sample launch-tree and background process CPU/memory evidence using PID start times
+    #   against reuse.
+    # @return Mapping containing `mono_ns`, `root_pid`, `root_seen`, `processes`,
+    #   `background_processes`, `cpu_ticks_per_core`, `cpu_cgroups`, `memory`, `paging_counters`.
+    # @details Updates stored `previous`.
     def sample(self):
         now=time.monotonic_ns()
         records={};children={};current={}
@@ -131,6 +158,8 @@ class LaunchResourceSampler:
                     background_processes=background, cpu_ticks_per_core=cpu_ticks_per_core,
                     cpu_cgroups=self.cpu_cgroups(), memory=memory, paging_counters=paging)
 
+    ## @brief Capture quota and throttle counters for the launch and its ancestors.
+    # @return Depending on the accepted/rejected branch: `[]`, `result`.
     def cpu_cgroups(self):
         """Capture quota and throttle counters for the launch and its ancestors."""
         if self.proc != Path('/proc'):
@@ -162,11 +191,22 @@ class LaunchResourceSampler:
             result.append(row)
         return result
 
+## @brief Write a complete diagnostic/configuration output using atomic replacement.
+# @param path Input/output filesystem path used by the operation.
+# @param value JSON-serializable diagnostic value written through a temporary file before atomic
+#   replacement.
+# @details Invokes `temp.write_text` on the owned/configured resources.
 def atomic(path, value):
     path=Path(path);temp=path.with_suffix(path.suffix+'.tmp')
     temp.write_text(json.dumps(value,indent=2,ensure_ascii=False)+'\n');temp.replace(path)
 
 
+## @brief ROS byte fields are one-byte bytes objects in Jazzy, not JSON ints.
+# @param message Original DiagnosticArray whose statuses are normalized into recorded key/value
+#   mappings.
+# @return `rows`.
+# @throws ValueError Raised with `'DiagnosticStatus.level must contain one byte'`.
+# @throws ValueError Raised with `'Invalid DiagnosticStatus.level'`.
 def diagnostic_statuses(message):
     """ROS byte fields are one-byte bytes objects in Jazzy, not JSON ints."""
     rows=[]

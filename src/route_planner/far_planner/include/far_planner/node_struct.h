@@ -1,15 +1,25 @@
+/**
+ * @file node_struct.h
+ * @brief Node struct interfaces, state and value helpers.
+ */
 #ifndef NODE_STRUCT_H
 #define NODE_STRUCT_H
 
 #include "point_struct.h"
 #include <unordered_set>
 
+/**
+ * @brief Node type states and diagnostic values.
+ */
 enum NodeType {
     NOT_DEFINED = 0,
     GROUND      = 1,
     AIR         = 2
 };
 
+/**
+ * @brief Node free direct states and diagnostic values.
+ */
 enum NodeFreeDirect {
   UNKNOW  =  0,
   CONVEX  =  1,
@@ -27,6 +37,9 @@ namespace LiDARMODEL {
     static const float kAngleResY = 2.0;    
 } // NODEPARAMS
 
+/**
+ * @brief Polygon state and value representation used by this component.
+ */
 struct Polygon
 {
   Polygon() = default;
@@ -40,6 +53,9 @@ struct Polygon
 typedef std::shared_ptr<Polygon> PolygonPtr;
 typedef std::vector<PolygonPtr> PolygonStack;
 
+/**
+ * @brief Ct node state and value representation used by this component.
+ */
 struct CTNode
 {
     CTNode() = default;
@@ -61,6 +77,9 @@ struct CTNode
 typedef std::shared_ptr<CTNode> CTNodePtr;
 typedef std::vector<CTNodePtr> CTNodeStack;
 
+/**
+ * @brief Nav node state and value representation used by this component.
+ */
 struct NavNode
 {
     NavNode() = default;
@@ -111,48 +130,100 @@ struct NavNode
 typedef std::shared_ptr<NavNode> NavNodePtr;
 typedef std::pair<NavNodePtr, NavNodePtr> NavEdge;
 
+/**
+ * @brief Nodeptr equal state and value representation used by this component.
+ */
 struct nodeptr_equal
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] n1 N1 exposing `id`.
+   * @param[in] n2 N2 exposing `id`.
+   * @return The result of `n1->id == n2->id`.
+   */
   bool operator()(const NavNodePtr& n1, const NavNodePtr& n2) const
   {
     return n1->id == n2->id;
   }
 };
 
+/**
+ * @brief Navedge hash state and value representation used by this component.
+ */
 struct navedge_hash
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] nav_edge Nav edge exposing `first`, `second`.
+   * @return The `std::size_t` result computed from the accepted input values.
+   */
   std::size_t operator() (const NavEdge& nav_edge) const
   {
     return boost::hash<std::pair<std::size_t, std::size_t>>()({nav_edge.first->id, nav_edge.second->id});
   }
 };
 
+/**
+ * @brief Nodeptr hash state and value representation used by this component.
+ */
 struct nodeptr_hash
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] n_ptr N ptr exposing `id`.
+   * @return The result of `std::hash<std::size_t>()(n_ptr->id)`.
+   */
   std::size_t operator() (const NavNodePtr& n_ptr) const
   {
     return std::hash<std::size_t>()(n_ptr->id);
   }
 };
 
+/**
+ * @brief Nodeptr gcomp state and value representation used by this component.
+ */
 struct nodeptr_gcomp
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] n1 N1 exposing `gscore`.
+   * @param[in] n2 N2 exposing `gscore`.
+   * @return The result of `n1->gscore > n2->gscore`.
+   */
   bool operator()(const NavNodePtr& n1, const NavNodePtr& n2) const
   {
     return n1->gscore > n2->gscore;
   }
 };
 
+/**
+ * @brief Nodeptr fgcomp state and value representation used by this component.
+ */
 struct nodeptr_fgcomp
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] n1 N1 exposing `fgscore`.
+   * @param[in] n2 N2 exposing `fgscore`.
+   * @return The result of `n1->fgscore > n2->fgscore`.
+   */
   bool operator()(const NavNodePtr& n1, const NavNodePtr& n2) const
   {
     return n1->fgscore > n2->fgscore;
   }
 };
 
+/**
+ * @brief Nodeptr icomp state and value representation used by this component.
+ */
 struct nodeptr_icomp
 {
+  /**
+   * @brief Evaluate the comparison or hash functor for the supplied values.
+   * @param[in] n1 N1 exposing `position`.
+   * @param[in] n2 N2 exposing `position`.
+   * @return The result of `n1->position.intensity < n2->position.intensity`.
+   */
   bool operator()(const NavNodePtr& n1, const NavNodePtr& n2) const
   {
     return n1->position.intensity < n2->position.intensity;

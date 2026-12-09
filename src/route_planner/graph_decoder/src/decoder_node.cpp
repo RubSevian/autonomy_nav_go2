@@ -1,3 +1,7 @@
+/**
+ * @file decoder_node.cpp
+ * @brief Decoder node component implementation and executable support.
+ */
 /*
  * Navigation Graph Decoder
  * Copyright (C) 2021 Fan Yang - All rights reserved
@@ -9,10 +13,16 @@
 #include "graph_decoder/decoder_node.h"
 
 /***************************************************************************************/
+/**
+ * @brief ************************************************************************************.
+ */
 GraphDecoder::GraphDecoder() {
     this->Init();
 }
 
+/**
+ * @brief Initialize configured component state and its middleware or geometry dependencies.
+ */
 void GraphDecoder::Init() {
      /* initialize node */
     nh_ = rclcpp::Node::make_shared("graph_decoder_node");
@@ -55,6 +65,11 @@ void GraphDecoder::Init() {
 }
 
 
+/**
+ * @brief Handle incoming graph data and update the component state used by its processing loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void GraphDecoder::GraphCallBack(const visibility_graph_msg::msg::Graph::SharedPtr msg) {
     // Directly use the msg without dereferencing, as it's now a shared pointer
     this->ResetGraph(received_graph_);
@@ -80,6 +95,14 @@ void GraphDecoder::GraphCallBack(const visibility_graph_msg::msg::Graph::SharedP
 }
 
 
+/**
+ * @brief Resolve message graph identities into retained node-connectivity references.
+ * @param[in] idxs_map Idxs map exposing `find`.
+ * @param[in] graph Graph node used as graph in the connectivity or route calculation.
+ * @param[in,out] node_idxs Node idxs elements in the ordering required by the declared container
+ *   type.
+ * @param[in,out] connects Graph node used as connects in the connectivity or route calculation.
+ */
 void GraphDecoder::AssignConnectNodes(const std::unordered_map<std::size_t, std::size_t>& idxs_map,
                                       const NodePtrStack& graph,
                                       std::vector<std::size_t>& node_idxs,
@@ -99,6 +122,13 @@ void GraphDecoder::AssignConnectNodes(const std::unordered_map<std::size_t, std:
     node_idxs = clean_idx;
 }
 
+/**
+ * @brief Create nav node.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ * @param[in,out] node_ptr Node ptr exposing `position`, `id`, `free_direct`, `surf_dirs`,
+ *   `is_covered`.
+ */
 void GraphDecoder::CreateNavNode(const visibility_graph_msg::msg::Node& msg, NavNodePtr& node_ptr)
 {
     node_ptr = std::make_shared<NavNode>();
@@ -136,6 +166,9 @@ void GraphDecoder::CreateNavNode(const visibility_graph_msg::msg::Node& msg, Nav
 }
 
 
+/**
+ * @brief Load parmas.
+ */
 void GraphDecoder::LoadParmas() {
     const std::string prefix = "graph_decoder.";
 
@@ -148,6 +181,14 @@ void GraphDecoder::LoadParmas() {
     nh_->get_parameter("visual_scale_ratio", gd_params_.viz_scale_ratio);
 }
 
+/**
+ * @brief Replace the configured marker.
+ * @param[in] color Color value in the representation given by `const VizColor& color`.
+ * @param[in] ns Ns text used by this operation.
+ * @param[in] scale Scale exposing `x`, `y`, `z`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `header`, `id`, `ns`, `action`, `scale`.
+ */
 void GraphDecoder::SetMarker(const VizColor& color, 
                              const std::string& ns,
                              const float scale,
@@ -170,6 +211,12 @@ void GraphDecoder::SetMarker(const VizColor& color,
     this->SetColor(color, alpha, scan_marker);
 }
 
+/**
+ * @brief Replace the configured color.
+ * @param[in] color Color value checked against `VizColor`.
+ * @param[in] alpha Alpha value in the representation given by `const float alpha`.
+ * @param[in,out] scan_marker Scan marker exposing `color`.
+ */
 void GraphDecoder::SetColor(const VizColor& color, 
                             const float alpha, 
                             Marker& scan_marker)
@@ -209,6 +256,12 @@ void GraphDecoder::SetColor(const VizColor& color,
     scan_marker.color = c;
 }
 
+/**
+ * @brief Create nav node.
+ * @param[in] str Str exposing `find`, `substr`, `erase`.
+ * @param[in,out] node_ptr Node ptr exposing `connect_idxs`, `contour_idxs`, `traj_idxs`, `id`,
+ *   `free_direct`.
+ */
 void GraphDecoder::CreateNavNode(std::string str, NavNodePtr& node_ptr) {
     node_ptr = std::make_shared<NavNode>();
     std::vector<std::string> components;
@@ -268,6 +321,11 @@ void GraphDecoder::CreateNavNode(std::string str, NavNodePtr& node_ptr) {
     }
 }
 
+/**
+ * @brief Encode graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ * @param[in,out] graphOut Graph out exposing `nodes`, `header`.
+ */
 void GraphDecoder::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_msg::msg::Graph& graphOut) {
     graphOut.nodes.clear();
     const std::string frame_id = graphOut.header.frame_id;
@@ -306,6 +364,12 @@ void GraphDecoder::EncodeGraph(const NodePtrStack& graphIn, visibility_graph_msg
     graphOut.size = graphOut.nodes.size();
 }
 
+/**
+ * @brief Handle incoming read graph data and update the component state used by its processing
+ *   loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void GraphDecoder::ReadGraphCallBack(const std_msgs::msg::String::SharedPtr msg) {
     const std::string file_path = msg->data;
     if (file_path == "") return;
@@ -335,6 +399,12 @@ void GraphDecoder::ReadGraphCallBack(const std_msgs::msg::String::SharedPtr msg)
     graph_pub_->publish(graph_msg);
 }
 
+/**
+ * @brief Handle incoming save graph data and update the component state used by its processing
+ *   loop.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void GraphDecoder::SaveGraphCallBack(const std_msgs::msg::String::SharedPtr msg) {
     if (received_graph_.empty()) return;
     const std::string file_path = msg->data;
@@ -377,6 +447,12 @@ void GraphDecoder::SaveGraphCallBack(const std_msgs::msg::String::SharedPtr msg)
     graph_file.close();
 }
 
+/**
+ * @brief Request graph service.
+ * @param[in] req Unused by this implementation; retained by the declared interface.
+ * @param[in] res Res exposing `success`, `message`.
+ * @return The constant `true` required by this implementation.
+ */
 bool GraphDecoder::RequestGraphService(const std::shared_ptr<std_srvs::srv::Trigger::Request> req,
                                        std::shared_ptr<std_srvs::srv::Trigger::Response> res)
 {
@@ -390,6 +466,10 @@ bool GraphDecoder::RequestGraphService(const std::shared_ptr<std_srvs::srv::Trig
     return true;
 }
 
+/**
+ * @brief Visualize graph.
+ * @param[in] graphIn Graph node used as graph in in the connectivity or route calculation.
+ */
 void GraphDecoder::VisualizeGraph(const NodePtrStack& graphIn) {
     MarkerArray graph_marker_array;
     Marker nav_node_marker, covered_node_marker, frontier_node_marker, internav_node_marker, edge_marker, poly_edge_marker, 
@@ -510,6 +590,14 @@ void GraphDecoder::VisualizeGraph(const NodePtrStack& graphIn) {
     graph_viz_pub_->publish(graph_marker_array);
 }
 
+/**
+ * @brief Initialize this executable and run the GraphDecoder component with its configured
+ *   interfaces.
+ * @param[in] argc Number of command-line arguments, including the executable name.
+ * @param argv Command-line argument vector; mode and configuration choices are parsed by this
+ *   executable.
+ * @return Process exit status: zero for normal completion, otherwise the implemented failure code.
+ */
 int main(int argc, char** argv){
   rclcpp::init(argc, argv);
   auto gd_node = std::make_shared<GraphDecoder>();

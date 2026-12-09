@@ -1,3 +1,7 @@
+/**
+ * @file Estimator.cpp
+ * @brief Estimator component implementation and executable support.
+ */
 // #include <../include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp>
 #include "Estimator.h"
 
@@ -30,6 +34,10 @@ typedef MTK::S2<double, 98090, 10000, 1> S2;
 typedef MTK::vect<1, double> vect1;
 typedef MTK::vect<2, double> vect2;
 
+/**
+ * @brief Build the input-state process-noise covariance from configured sensor-noise values.
+ * @return The 24x24 input-state process-noise covariance.
+ */
 Eigen::Matrix<double, 24, 24> process_noise_cov_input()
 {
 	Eigen::Matrix<double, 24, 24> cov;
@@ -46,6 +54,10 @@ Eigen::Matrix<double, 24, 24> process_noise_cov_input()
 	return cov;
 }
 
+/**
+ * @brief Build the output-state process-noise covariance from configured sensor-noise values.
+ * @return The 30x30 output-state process-noise covariance.
+ */
 Eigen::Matrix<double, 30, 30> process_noise_cov_output()
 {
 	Eigen::Matrix<double, 30, 30> cov;
@@ -64,6 +76,14 @@ Eigen::Matrix<double, 30, 30> process_noise_cov_output()
 	return cov;
 }
 
+/**
+ * @brief Compute the 24-dimensional input-state time derivative from velocity, bias-corrected IMU
+ *   and gravity.
+ * @param s Current input-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in] in IMU acceleration and angular-rate input used by the selected process model.
+ * @return The 24x1 input-state time derivative in the filter state ordering.
+ */
 Eigen::Matrix<double, 24, 1> get_f_input(state_input &s, const input_ikfom &in)
 {
 	Eigen::Matrix<double, 24, 1> res = Eigen::Matrix<double, 24, 1>::Zero();
@@ -78,6 +98,14 @@ Eigen::Matrix<double, 24, 1> get_f_input(state_input &s, const input_ikfom &in)
 	return res;
 }
 
+/**
+ * @brief Compute the 30-dimensional output-state time derivative from velocity, angular rate,
+ *   acceleration and gravity.
+ * @param s Current output-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in] in Unused by this implementation; retained by the declared interface.
+ * @return The 30x1 output-state time derivative in the filter state ordering.
+ */
 Eigen::Matrix<double, 30, 1> get_f_output(state_output &s, const input_ikfom &in)
 {
 	Eigen::Matrix<double, 30, 1> res = Eigen::Matrix<double, 30, 1>::Zero();
@@ -90,6 +118,13 @@ Eigen::Matrix<double, 30, 1> get_f_output(state_output &s, const input_ikfom &in
 	return res;
 }
 
+/**
+ * @brief Evaluate the input-state process Jacobian used by the filter prediction step.
+ * @param s Current input-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in] in IMU acceleration and angular-rate input used by the selected process model.
+ * @return Current `cov` value.
+ */
 Eigen::Matrix<double, 24, 24> df_dx_input(state_input &s, const input_ikfom &in)
 {
 	Eigen::Matrix<double, 24, 24> cov = Eigen::Matrix<double, 24, 24>::Zero();
@@ -118,6 +153,14 @@ Eigen::Matrix<double, 24, 24> df_dx_input(state_input &s, const input_ikfom &in)
 // 	return cov;
 // }
 
+/**
+ * @brief Build the output-state process Jacobian coupling rotation, acceleration, velocity, bias
+ *   and gravity.
+ * @param s Current output-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in] in Unused by this implementation; retained by the declared interface.
+ * @return Current `cov` value.
+ */
 Eigen::Matrix<double, 30, 30> df_dx_output(state_output &s, const input_ikfom &in)
 {
 	Eigen::Matrix<double, 30, 30> cov = Eigen::Matrix<double, 30, 30>::Zero();
@@ -143,6 +186,11 @@ Eigen::Matrix<double, 30, 30> df_dx_output(state_output &s, const input_ikfom &i
 // 	return cov;
 // }
 
+/**
+ * @brief Convert the estimator SO3 orientation to its exported Euler-angle representation.
+ * @param[in] orient Orient exposing `coeffs`.
+ * @return Current `euler_ang` value.
+ */
 vect3 SO3ToEuler(const SO3 &orient) 
 {
 	Eigen::Matrix<double, 3, 1> _ang;
@@ -178,6 +226,13 @@ vect3 SO3ToEuler(const SO3 &orient)
 	return euler_ang;
 }
 
+/**
+ * @brief Populate the input-state LiDAR measurement model and its current correspondence residuals.
+ * @param s Current input-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in,out] ekfom_data Filter-owned shared measurement buffer populated with residuals,
+ *   Jacobians and validation flags.
+ */
 void h_model_input(state_input &s, esekfom::dyn_share_modified<double> &ekfom_data)
 {
 	bool match_in_map = false;
@@ -264,6 +319,14 @@ void h_model_input(state_input &s, esekfom::dyn_share_modified<double> &ekfom_da
 	effct_feat_num += effect_num_k;
 }
 
+/**
+ * @brief Populate the output-state LiDAR measurement model and its current correspondence
+ *   residuals.
+ * @param s Current output-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in,out] ekfom_data Filter-owned shared measurement buffer populated with residuals,
+ *   Jacobians and validation flags.
+ */
 void h_model_output(state_output &s, esekfom::dyn_share_modified<double> &ekfom_data)
 {
 	bool match_in_map = false;
@@ -352,6 +415,13 @@ void h_model_output(state_output &s, esekfom::dyn_share_modified<double> &ekfom_
 	effct_feat_num += effect_num_k;
 }
 
+/**
+ * @brief Populate the output-state IMU measurement model.
+ * @param s Current output-state estimate read to evaluate dynamics, Jacobians or measurement
+ *   residuals.
+ * @param[in,out] ekfom_data Filter-owned shared measurement buffer populated with residuals,
+ *   Jacobians and validation flags.
+ */
 void h_model_IMU_output(state_output &s, esekfom::dyn_share_modified<double> &ekfom_data)
 {
     std::memset(ekfom_data.satu_check, false, 6);
@@ -399,6 +469,11 @@ void h_model_IMU_output(state_output &s, esekfom::dyn_share_modified<double> &ek
 }
 
 
+/**
+ * @brief Transform one body-frame point into the estimator world frame.
+ * @param[in] pi Input point in the estimator body/LiDAR frame.
+ * @param[out] po Output world-frame point; its intensity is copied from the input point.
+ */
 void pointBodyToWorld(PointType const * const pi, PointType * const po)
 {    
     V3D p_body(pi->x, pi->y, pi->z);
@@ -433,4 +508,10 @@ void pointBodyToWorld(PointType const * const pi, PointType * const po)
     po->intensity = pi->intensity;
 }
 
+/**
+ * @brief Compare the retained point acquisition times for ordered cloud processing.
+ * @param x X exposing `curvature`.
+ * @param y Y exposing `curvature`.
+ * @return The result of `(x.curvature < y.curvature)`.
+ */
 const bool time_list(PointType &x, PointType &y) {return (x.curvature < y.curvature);};

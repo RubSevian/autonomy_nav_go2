@@ -1,8 +1,15 @@
+/**
+ * @file preprocess.cpp
+ * @brief Preprocess component implementation and executable support.
+ */
 #include "preprocess.h"
 
 #define RETURN0     0x00
 #define RETURN0AND1 0x10
 
+/**
+ * @brief Construct Preprocess from the supplied dependencies and initial configuration.
+ */
 Preprocess::Preprocess()
   :lidar_type(AVIA), blind(0.01), point_filter_num(1)
 {
@@ -31,8 +38,18 @@ Preprocess::Preprocess()
   smallp_intersect = cos(smallp_intersect/180*M_PI);
 }
 
+/**
+ * @brief Release the resources owned by this Preprocess instance.
+ */
 Preprocess::~Preprocess() {}
 
+/**
+ * @brief Replace the LiDAR preprocessing feature and sampling settings.
+ * @param[in] feat_en Unused by this implementation; retained by the declared interface.
+ * @param[in] lid_type Lid type value in the representation given by `int lid_type`.
+ * @param[in] bld Bld value in the representation given by `double bld`.
+ * @param[in] pfilt_num Pfilt num value in the representation given by `int pfilt_num`.
+ */
 void Preprocess::set(bool feat_en, int lid_type, double bld, int pfilt_num)
 {
   lidar_type = lid_type;
@@ -46,6 +63,14 @@ void Preprocess::set(bool feat_en, int lid_type, double bld, int pfilt_num)
 //   *pcl_out = pl_surf;
 // }
 
+/**
+ * @brief Decode the selected LiDAR layout, normalize point timing to milliseconds and replace the
+ *   surface-cloud output.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ * @param[in,out] pcl_out Pcl out geometry in the coordinate system of the other supplied geometry
+ *   values.
+ */
 void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg, PointCloudXYZI::Ptr &pcl_out)
 {
   switch (time_unit)
@@ -136,6 +161,12 @@ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &ms
 
 // }
 
+/**
+ * @brief Decode the Ouster cloud fields into the common filtered and timed surface-point
+ *   representation.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void Preprocess::oust64_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
@@ -177,6 +208,11 @@ void Preprocess::oust64_handler(const sensor_msgs::msg::PointCloud2::ConstShared
   // pub_func(pl_surf, pub_corn, msg->header.stamp);
 }
 
+/**
+ * @brief Decode the Velodyne cloud layout into the common timed point representation.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
     pl_surf.clear();
@@ -189,7 +225,7 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::ConstShar
     if (plsize == 0) return;
 
     pl_surf.reserve(plsize);
-    
+
     /*** These variables only works when no point timestamps given ***/
     double omega_l = 0.361 * SCAN_RATE;       // scan angular velocity
     std::vector<bool> is_first(N_SCANS,true);
@@ -281,6 +317,11 @@ void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::ConstShar
 }
 
 
+/**
+ * @brief Decode the Unitree LiDAR cloud layout into the common timed point representation.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void Preprocess::unilidar_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
     pl_surf.clear();
@@ -327,6 +368,11 @@ void Preprocess::unilidar_handler(const sensor_msgs::msg::PointCloud2::ConstShar
 }
 
 
+/**
+ * @brief Decode the Hesai cloud layout into the common timed point representation.
+ * @param[in] msg Incoming middleware message or wire payload; fields are interpreted by this
+ *   callback.
+ */
 void Preprocess::hesai_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
     pl_surf.clear();
@@ -338,7 +384,7 @@ void Preprocess::hesai_handler(const sensor_msgs::msg::PointCloud2::ConstSharedP
     int plsize = pl_orig.points.size();
     if (plsize == 0) return;
     pl_surf.reserve(plsize);
-    
+
     /*** These variables only works when no point timestamps given ***/
     double omega_l = 0.361 * SCAN_RATE;       // scan angular velocity
     std::vector<bool> is_first(N_SCANS,true);
@@ -425,6 +471,11 @@ void Preprocess::hesai_handler(const sensor_msgs::msg::PointCloud2::ConstSharedP
     
 }
 
+/**
+ * @brief Classify points into the planar and edge feature sets used by preprocessing.
+ * @param pl Pl geometry in the coordinate system of the other supplied geometry values.
+ * @param[in,out] types Types elements in the ordering required by the declared container type.
+ */
 void Preprocess::give_feature(pcl::PointCloud<PointType> &pl, vector<orgtype> &types)
 {
   int plsize = pl.size();
@@ -693,6 +744,11 @@ void Preprocess::give_feature(pcl::PointCloud<PointType> &pl, vector<orgtype> &t
   }
 }
 
+/**
+ * @brief Publish the preprocessed cloud with its supplied ROS measurement stamp.
+ * @param[in,out] pl Pl exposing `height`, `width`.
+ * @param[in] ct Ct value in the representation given by `const rclcpp::Time &ct`.
+ */
 void Preprocess::pub_func(PointCloudXYZI &pl, const rclcpp::Time &ct)
 {
   pl.height = 1; pl.width = pl.size();
@@ -702,6 +758,15 @@ void Preprocess::pub_func(PointCloudXYZI &pl, const rclcpp::Time &ct)
   output.header.stamp = ct;
 }
 
+/**
+ * @brief Evaluate whether the current point neighborhood supports a planar surface.
+ * @param[in] pl Pl geometry in the coordinate system of the other supplied geometry values.
+ * @param types Types elements in the ordering required by the declared container type.
+ * @param[in] i_cur I cur value checked against `pl.size`.
+ * @param[in,out] i_nex I nex value checked against `i_cur`, `pl.size`.
+ * @param[in,out] curr_direct Curr direct exposing `setZero`, `normalize`.
+ * @return The `int` result computed from the accepted input values.
+ */
 int Preprocess::plane_judge(const PointCloudXYZI &pl, vector<orgtype> &types, uint i_cur, uint &i_nex, Eigen::Vector3d &curr_direct)
 {
   double group_dis = disA*types[i_cur].range + disB;
@@ -816,6 +881,14 @@ int Preprocess::plane_judge(const PointCloudXYZI &pl, vector<orgtype> &types, ui
   return 1;
 }
 
+/**
+ * @brief Check the local range discontinuity used by edge-feature classification.
+ * @param[in] pl Unused by this implementation; retained by the declared interface.
+ * @param types Types elements in the ordering required by the declared container type.
+ * @param[in] i I value in the representation given by `uint i`.
+ * @param[in] nor_dir Nor dir value in the representation given by `Surround nor_dir`.
+ * @return True when the documented check or admission condition holds; false otherwise.
+ */
 bool Preprocess::edge_jump_judge(const PointCloudXYZI &pl, vector<orgtype> &types, uint i, Surround nor_dir)
 {
   if(nor_dir == 0)

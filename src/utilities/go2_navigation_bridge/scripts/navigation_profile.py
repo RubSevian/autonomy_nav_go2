@@ -1,3 +1,5 @@
+## @file navigation_profile.py
+# @brief Validated source profile, independent of ROS and physical robot ownership.
 """Validated source profile, independent of ROS and physical robot ownership."""
 import math
 import copy
@@ -5,6 +7,79 @@ from pathlib import Path
 import yaml
 
 
+## @brief Read and validate the shared source navigation profile.
+# @param path Input/output filesystem path used by the operation.
+# @return `data`.
+# @throws ValueError Raised with `'Navigation profile must be a mapping'`.
+# @throws ValueError Raised with `f'{section}.{name} must be finite'`.
+# @throws ValueError Raised with `f'{section}.{name} must be positive'`.
+# @throws ValueError Raised with `'Invalid NAV linear norm limit'`.
+# @throws ValueError Raised with `'Follower and bridge norm limits differ'`.
+# @throws ValueError Raised with `'Invalid mission_health_timeout_s (maximum 0.5 s)'`.
+# @throws ValueError Raised with `'Invalid progress noise bound'`.
+# @throws ValueError Raised with `'Motion endpoint windows overlap'`.
+# @throws ValueError Raised with `'Repetition excursion must leave the region'`.
+# @throws ValueError Raised with `'Invalid repetition limit'`.
+# @throws ValueError Raised with `'Goal waiting budget must exceed arrival confirmation time'`.
+# @throws ValueError Raised with `'Invalid goal settling tolerance'`.
+# @throws ValueError Raised with `'Calibration speed exceeds the original 1.396 rad/s scenario'`.
+# @throws ValueError Raised with `'Acceptable arrival radius must cover desired accuracy'`.
+# @throws ValueError Raised with `'Approach minimum exceeds planar command limits'`.
+# @throws ValueError Raised with `'Localization recovery requires five new valid samples'`.
+# @throws ValueError Raised with `'Path recovery timeout must be 10 seconds'`.
+# @throws ValueError Raised with `'Invalid tf_timeout_s (maximum 2 seconds)'`.
+# @throws ValueError Raised with `'TF pair history must cover tf_timeout_s'`.
+# @throws ValueError Raised with `'TF pair history must cover sensor_timeout_s'`.
+# @throws ValueError Raised with `'TF pair sample cap must be a positive integer'`.
+# @throws ValueError Raised with `'Odometry subscription depth must be a positive integer'`.
+# @throws ValueError Raised with `'Unknown follower motion model'`.
+# @throws ValueError Raised with `name + ' must be a boolean'`.
+# @throws ValueError Raised with `'This correspondence library profile requires path_scale=0.75'`.
+# @throws ValueError Raised with `'Collision radius smaller than robot circumscribed radius'`.
+# @throws ValueError Raised with `'Require stop_distance < goal_tolerance <= slow_distance'`.
+# @throws ValueError Raised with `'Require near_goal_distance > goal_tolerance: approach must start
+#   before arrival'`.
+# @throws ValueError Raised with `'Command timeout exceeds existing R3 NAV contract (0.25 s)'`.
+# @throws ValueError Raised with `'Follower limits exceed bridge limits'`.
+# @throws ValueError Raised with `'input_diagnostics_enabled must be boolean'`.
+# @throws ValueError Raised with `'input_diagnostics_period_s must be .5..10 seconds'`.
+# @throws ValueError Raised with `'Unknown IMU transport mode'`.
+# @throws ValueError Raised with `'Invalid sensor topic: ' + key`.
+# @throws ValueError Raised with `'Sensor inputs/outputs must be distinct'`.
+# @throws ValueError Raised with `'Sensor time parameter must be finite and positive: ' + key`.
+# @throws ValueError Raised with `'Sensor time sample count must be a positive integer: ' + key`.
+# @throws ValueError Raised with `'Sensor time margin + max scan duration must be smaller than max
+#   age'`.
+# @throws ValueError Raised with `'Sensor relay max age must not exceed bridge sensor timeout'`.
+# @throws ValueError Raised with `'Sensor dropout must be between measurement age limit and 2
+#   seconds'`.
+# @throws ValueError Raised with `'Invalid sensor transform: ' + key`.
+# @throws ValueError Raised with `'Unknown IMU alignment mode'`.
+# @throws ValueError Raised with `'Invalid IMU yaw correction'`.
+# @throws ValueError Raised with `'IMU yaw correction requires gravity_rotation mode'`.
+# @throws ValueError Raised with `'IMU tilt must match the existing 15.1 degree calibration
+#   routine'`.
+# @throws ValueError Raised with `'Sensor filter bounds must contain three finite numbers'`.
+# @throws ValueError Raised with `'Sensor filter min must be smaller than max'`.
+# @throws ValueError Raised with `'Missing node parameter mapping: ' + name`.
+# @throws ValueError Raised with `f'Invalid parameter {name}.{key}'`.
+# @throws ValueError Raised with `'mapping.imu_init_samples must be a positive integer'`.
+# @throws ValueError Raised with `'Invalid Point-LIO queue: ' + key`.
+# @throws ValueError Raised with `'Invalid Point-LIO timing: ' + key`.
+# @throws ValueError Raised with `'Invalid Point-LIO odometry.max_publish_rate_hz'`.
+# @throws ValueError Raised with `'Invalid Point-LIO timing topic'`.
+# @throws ValueError Raised with `'Recorder and Point-LIO timing topics must match'`.
+# @throws ValueError Raised with `'FAR opencv_threads must be an integer in 1..16'`.
+# @throws ValueError Raised with `'Invalid follower speedDeadband'`.
+# @throws ValueError Raised with `'RL navigation requires Sport output disabled and continuously
+#   refreshed paths'`.
+# @throws ValueError Raised with `'Real stack requires Unitree handler, IMU and registered scans'`.
+# @throws ValueError Raised with `'Invalid Point-LIO vector: ' + key`.
+# @throws ValueError Raised with `'FAR parameter must be positive: ' + key`.
+# @throws ValueError Raised with `'Invalid FAR approach parameter: ' + key`.
+# @throws ValueError Raised with `'FAR continuation must have room beyond follower stop radius'`.
+# @throws ValueError Raised with `'FAR clearance smaller than robot envelope'`.
+# @throws ValueError Raised with `'Current real stack requires map world frame'`.
 def load_profile(path):
     data = yaml.safe_load(Path(path).expanduser().read_text())
     if not isinstance(data, dict):
@@ -208,6 +283,10 @@ def load_profile(path):
     return data
 
 
+## @brief Derive shared node parameters from the validated source profile.
+# @param data Validated common navigation profile with robot, local, sensor and explicit node
+#   settings.
+# @return Mapping containing `localPlanner`, `pathFollower`, `far_planner`, `laserMapping`.
 def _derived_parameters(data):
     robot, local, sensors = data['robot'], data['local'], data['sensors']
     offsets = dict(sensorOffsetX=float(robot['sensor_offset_x_m']), sensorOffsetY=float(robot['sensor_offset_y_m']))
@@ -233,6 +312,13 @@ def _derived_parameters(data):
     }
 
 
+## @brief Resolve shared settings once; no I/O, ROS or additional config files.
+# @param data Validated navigation profile whose explicit node parameters override derived common
+#   values.
+# @return `result`.
+# @throws ValueError Raised with `f'{name}: derived parameters must not be duplicated:
+#   {sorted(overlap)}'`.
+# @throws ValueError Raised with `'Real navigation requires use_sim_time=false'`.
 def component_parameters(data):
     """Resolve shared settings once; no I/O, ROS or additional config files."""
     result = copy.deepcopy(data['nodes'])
