@@ -113,10 +113,11 @@ class Repuber(Node):
         if self.imu_transport_mode not in ('ros_message', 'projected_cdr'):
             raise ValueError('unknown imu_transport_mode')
         self.imu_cdr = ImuCdr()
+        self._imu_receive = measured('imu', self.imu_callback)
         self.imu_sub = self.create_subscription(
             Imu,
             param('raw_imu_topic', '/utlidar/imu'),
-            measured('imu', self.imu_callback),
+            self.imu_batch_callback,
             QoSProfile(depth=imu_depth, reliability=ReliabilityPolicy.BEST_EFFORT),
             raw=self.imu_transport_mode == 'projected_cdr',
             event_callbacks=sub_events,
@@ -408,6 +409,10 @@ class Repuber(Node):
         ret_vec.y = q_rotated[1]
         ret_vec.z = q_rotated[2]
         return ret_vec
+
+    def imu_batch_callback(self, data, info):
+        from .imu_batch import drain_imu
+        return drain_imu(self.imu_sub, data, info, self._imu_receive)
 
     def imu_callback(self, data):
         sec, nanosec, orientation, angular, acceleration = self.imu_cdr.read(data)

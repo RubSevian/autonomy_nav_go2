@@ -20,19 +20,32 @@ install(FILES scripts/navigation_profile.py DESTINATION share/${PROJECT_NAME}/sc
 install(FILES scripts/navigation_progress.py scripts/navigation_motion.py DESTINATION lib/${PROJECT_NAME})
 # Source YAML is relative to its own directory. The installed default lives in
 # a different tree: resolve that same configured source at configure time.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/real_navigation.yaml" _nav_profile)
-string(REGEX MATCH "motion_limits_profile: ([^\n\r]+)" _motion_line "${_nav_profile}")
-if(NOT _motion_line)
-  message(FATAL_ERROR "real_navigation.yaml requires motion_limits_profile")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/config/real_navigation.yaml")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" -c [=[
+from pathlib import Path
+import sys
+import yaml
+profile = Path(sys.argv[1])
+data = yaml.safe_load(profile.read_text())
+link = data.get("motion_limits_profile") if isinstance(data, dict) else None
+if not isinstance(link, str) or not link.strip():
+    raise ValueError("real_navigation.yaml requires motion_limits_profile")
+source = (profile.parent / Path(link).expanduser()).resolve(strict=True)
+if not source.is_file():
+    raise ValueError("Motion limits profile must be a file")
+data["motion_limits_profile"] = str(source)
+Path(sys.argv[2]).write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+]=]
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/real_navigation.yaml"
+    "${CMAKE_CURRENT_BINARY_DIR}/real_navigation.yaml"
+  RESULT_VARIABLE _nav_profile_status
+  ERROR_VARIABLE _nav_profile_error)
+if(NOT _nav_profile_status EQUAL 0)
+  message(FATAL_ERROR "Cannot prepare navigation profile: ${_nav_profile_error}")
 endif()
-get_filename_component(_motion_source "${CMAKE_MATCH_1}" ABSOLUTE
-  BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/config")
-if(NOT EXISTS "${_motion_source}")
-  message(FATAL_ERROR "Missing motion limits profile: ${_motion_source}")
-endif()
-string(REPLACE "${_motion_line}" "motion_limits_profile: \"${_motion_source}\""
-  _installed_nav_profile "${_nav_profile}")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/real_navigation.yaml" "${_installed_nav_profile}")
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME} PATTERN "real_navigation.yaml" EXCLUDE)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/real_navigation.yaml" DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
@@ -53,6 +66,8 @@ if(BUILD_TESTING)
   add_test(NAME navigation_route_progress_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_navigation_progress.py)
   add_test(NAME navigation_motion_evidence_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_navigation_motion.py)
   add_test(NAME navigation_profile_goal_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_profile_goal.py)
+  add_test(NAME navigation_profile_install_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_profile_install.py)
+  set_tests_properties(navigation_profile_install_test PROPERTIES TIMEOUT 90)
   add_test(NAME localization_pairing_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_localization_pairing.py)
   add_test(NAME localization_buffer_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_localization_buffer.py)
   add_test(NAME navigation_gate_test COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_navigation_gate.py)
