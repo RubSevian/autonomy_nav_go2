@@ -25,7 +25,7 @@ Q_OBJECT
 public:
   /**
    * @brief Construct DriveWidget from the supplied dependencies and initial configuration.
-   * @param parent Unused by this implementation; retained by the declared interface.
+   * @param parent Parent widget forwarded to the Qt base constructor. Initializes `QWidget`.
    */
   DriveWidget( QWidget* parent = 0 );
   /**

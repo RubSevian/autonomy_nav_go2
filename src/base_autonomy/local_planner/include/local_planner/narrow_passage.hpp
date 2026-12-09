@@ -345,13 +345,16 @@ class NarrowStateMachine {
  public:
   /**
    * @brief Construct NarrowStateMachine from the supplied dependencies and initial configuration.
-   * @param[in] enter_tolerance Unused by this implementation; retained by the declared interface.
-   * @param[in] continue_tolerance Unused by this implementation; retained by the declared
-   *   interface.
-   * @param[in] stop_tolerance Unused by this implementation; retained by the declared interface.
-   * @param[in] confirmation_cycles Unused by this implementation; retained by the declared
-   *   interface.
-   * @param[in] realign_timeout Unused by this implementation; retained by the declared interface.
+   * @param[in] enter_tolerance Maximum heading error accepted while counting aligned confirmation
+   *   cycles. Initializes `enter_tolerance_`.
+   * @param[in] continue_tolerance Maximum heading error permitting forward motion during narrow
+   *   traversal. Initializes `continue_tolerance_`.
+   * @param[in] stop_tolerance Heading error above which traversal returns to alignment.
+   *   Initializes `stop_tolerance_`.
+   * @param[in] confirmation_cycles Number of consecutive confirmations; construction clamps it to
+   *   at least one. Initializes `confirmation_cycles_`.
+   * @param[in] realign_timeout Maximum accumulated time allowed for narrow-passage realignment.
+   *   Initializes `realign_timeout_`.
    */
   NarrowStateMachine(double enter_tolerance, double continue_tolerance,
                      double stop_tolerance, int confirmation_cycles,

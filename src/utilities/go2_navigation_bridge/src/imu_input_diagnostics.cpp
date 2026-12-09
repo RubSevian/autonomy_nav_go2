@@ -32,7 +32,8 @@ class ImuInputDiagnostics final : public rclcpp::Node {
  public:
   /**
    * @brief Construct ImuInputDiagnostics from the supplied dependencies and initial configuration.
-   * @param[in] options Unused by this implementation; retained by the declared interface.
+   * @param[in] options ROS node options forwarded to the base node constructor. Initializes
+   *   `Node`.
    * @throws std::runtime_error when its explicit validation or runtime guard fails.
    */
   explicit ImuInputDiagnostics(const rclcpp::NodeOptions &options)

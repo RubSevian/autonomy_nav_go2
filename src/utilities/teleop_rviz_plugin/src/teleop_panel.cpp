@@ -12,7 +12,8 @@ namespace teleop_rviz_plugin
 
 /**
  * @brief Construct TeleopPanel from the supplied dependencies and initial configuration.
- * @param parent Unused by this implementation; retained by the declared interface.
+ * @param parent Parent widget forwarded to the RViz panel base constructor. Initializes
+ *   `rviz_common::Panel` base.
  */
 TeleopPanel::TeleopPanel( QWidget* parent )
   : rviz_common::Panel( parent )

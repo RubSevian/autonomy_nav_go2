@@ -9,7 +9,7 @@ namespace teleop_rviz_plugin
 
 /**
  * @brief Construct DriveWidget from the supplied dependencies and initial configuration.
- * @param parent Unused by this implementation; retained by the declared interface.
+ * @param parent Parent widget forwarded to the Qt base constructor. Initializes `QWidget`.
  */
 DriveWidget::DriveWidget( QWidget* parent )
   : QWidget( parent )

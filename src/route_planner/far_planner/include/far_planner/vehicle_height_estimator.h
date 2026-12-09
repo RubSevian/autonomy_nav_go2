@@ -20,7 +20,8 @@ class VehicleHeightEstimator {
   /**
    * @brief Construct VehicleHeightEstimator from the supplied dependencies and initial
    *   configuration.
-   * @param[in] nominal Unused by this implementation; retained by the declared interface.
+   * @param[in] nominal Nominal vehicle height and initial height estimate. Initializes
+   *   `nominal_`, `height_`.
    */
   explicit VehicleHeightEstimator(float nominal) : nominal_(nominal), height_(nominal) {}
 

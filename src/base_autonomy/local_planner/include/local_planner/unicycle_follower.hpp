@@ -70,8 +70,8 @@ class RotateInPlaceHysteresis {
   /**
    * @brief Construct RotateInPlaceHysteresis from the supplied dependencies and initial
    *   configuration.
-   * @param[in] enter Unused by this implementation; retained by the declared interface.
-   * @param[in] exit Unused by this implementation; retained by the declared interface.
+   * @param[in] enter Heading threshold for entering rotation in place. Initializes `enter_`.
+   * @param[in] exit Heading threshold for leaving rotation in place. Initializes `exit_`.
    */
   RotateInPlaceHysteresis(double enter, double exit) : enter_(enter), exit_(exit) {}
   /**

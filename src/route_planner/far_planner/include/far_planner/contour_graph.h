@@ -18,8 +18,8 @@ struct ConnectPair
     ConnectPair() = default;
     /**
      * @brief Construct ConnectPair from the supplied dependencies and initial configuration.
-     * @param[in] p1 Unused by this implementation; retained by the declared interface.
-     * @param[in] p2 Unused by this implementation; retained by the declared interface.
+     * @param[in] p1 First endpoint of the retained contour connection. Initializes `start_p`.
+     * @param[in] p2 Second endpoint of the retained contour connection. Initializes `end_p`.
      */
     ConnectPair(const cv::Point2f& p1, const cv::Point2f& p2):start_p(p1), end_p(p2) {}
     /**
@@ -56,8 +56,8 @@ struct HeightPair
     HeightPair() = default;
     /**
      * @brief Construct HeightPair from the supplied dependencies and initial configuration.
-     * @param[in] minV Unused by this implementation; retained by the declared interface.
-     * @param[in] maxV Unused by this implementation; retained by the declared interface.
+     * @param[in] minV Initial lower height bound. Initializes `minH`.
+     * @param[in] maxV Initial upper height bound. Initializes `maxH`.
      */
     HeightPair(const float& minV, const float& maxV):minH(minV), maxH(maxV) {}
     /**

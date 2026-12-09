@@ -34,36 +34,39 @@ struct Point3D {
   Point3D() = default;
   /**
    * @brief Construct Point3D from the supplied dependencies and initial configuration.
-   * @param[in] _x Unused by this implementation; retained by the declared interface.
-   * @param[in] _y Unused by this implementation; retained by the declared interface.
-   * @param[in] _z Unused by this implementation; retained by the declared interface.
+   * @param[in] _x Initial X coordinate. Initializes `x`.
+   * @param[in] _y Initial Y coordinate. Initializes `y`.
+   * @param[in] _z Initial Z coordinate. Initializes `z`.
    */
   Point3D(float _x, float _y, float _z):\
       x(_x), y(_y), z(_z), intensity(0) {}
   /**
    * @brief Construct Point3D from the supplied dependencies and initial configuration.
-   * @param[in] _x Unused by this implementation; retained by the declared interface.
-   * @param[in] _y Unused by this implementation; retained by the declared interface.
-   * @param[in] _z Unused by this implementation; retained by the declared interface.
-   * @param[in] _i Unused by this implementation; retained by the declared interface.
+   * @param[in] _x Initial X coordinate. Initializes `x`.
+   * @param[in] _y Initial Y coordinate. Initializes `y`.
+   * @param[in] _z Initial Z coordinate. Initializes `z`.
+   * @param[in] _i Initial intensity value. Initializes `intensity`.
    */
   Point3D(float _x, float _y, float _z, float _i):\
       x(_x), y(_y), z(_z), intensity(_i) {}
   /**
    * @brief Construct Point3D from the supplied dependencies and initial configuration.
-   * @param[in] vec Unused by this implementation; retained by the declared interface.
+   * @param[in] vec Source XYZ vector whose components initialize the point. Initializes `x`, `y`,
+   *   `z`.
    */
   Point3D(Eigen::Vector3f vec):\
       x(vec(0)), y(vec(1)), z(vec(2)), intensity(0) {}
   /**
    * @brief Construct Point3D from the supplied dependencies and initial configuration.
-   * @param[in] vec Unused by this implementation; retained by the declared interface.
+   * @param[in] vec Source XYZ vector whose components initialize the point. Initializes `x`, `y`,
+   *   `z`.
    */
   Point3D(Eigen::Vector3d vec):\
       x(vec(0)), y(vec(1)), z(vec(2)), intensity(0) {}
   /**
    * @brief Construct Point3D from the supplied dependencies and initial configuration.
-   * @param[in] pt Unused by this implementation; retained by the declared interface.
+   * @param[in] pt Source point whose coordinates and intensity initialize this point. Initializes
+   *   `x`, `y`, `z`, `intensity`.
    */
   Point3D(PCLPoint pt):\
       x(pt.x), y(pt.y), z(pt.z), intensity(pt.intensity) {}

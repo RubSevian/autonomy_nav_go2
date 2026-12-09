@@ -44,7 +44,8 @@ class StageTimer {
  public:
   /**
    * @brief Construct StageTimer from the supplied dependencies and initial configuration.
-   * @param stage Unused by this implementation; retained by the declared interface.
+   * @param stage Accumulator receiving the wall and CPU measurements for this scoped interval.
+   *   Initializes `stage_`.
    */
   explicit StageTimer(StageTiming& stage) : stage_(&stage) { Start(); }
   /**
