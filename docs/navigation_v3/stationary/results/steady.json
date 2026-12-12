@@ -1,0 +1,425 @@
+{
+  "capture": "manual_rl_nav_capture_20261108_174100_872708",
+  "pose_sha256": "3fe3ace0528ea2213d4bdfb8cc10177812e6248f36c7330cf00d0ebee2f56eb3",
+  "physical_stationary_source": "operator confirmation",
+  "ground_truth": false,
+  "require_stable_rl": true,
+  "rl_rejected_rows": 1954,
+  "rl_selection": "offline bracketing of unchanged zero-command steady phase, gap <= 0.75s, settled >= 5s",
+  "warmup_excluded_s": 10.0,
+  "training_fraction_of_time": 0.6,
+  "invalid_rows": 22,
+  "long_term_segments": [
+    {
+      "start_stamp_ns": 1794148904680405616,
+      "duration_s": 32.791751623,
+      "samples": 629,
+      "endpoint_shift_m": 0.0033526341141656875,
+      "max_distance_from_start_m": 0.020862042051243434,
+      "p95_distance_from_start_m": 0.013872246712320407,
+      "xy_span_m": [
+        0.029315316017836573,
+        0.03095486479623703
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            0.0007634186647095254,
+            -0.0012444820375336722
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            0.0024021050402918687,
+            -0.001478635573386497
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            0.0013230472332260712,
+            -0.002191164561818535
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            0.0043245994765444,
+            -0.0029691074014853644
+          ]
+        },
+        {
+          "time_s": 20,
+          "xy_from_start_m": [
+            0.004876970620465437,
+            -0.0023260233548860754
+          ]
+        },
+        {
+          "time_s": 25,
+          "xy_from_start_m": [
+            0.005969604624712743,
+            -0.0013709764875452363
+          ]
+        },
+        {
+          "time_s": 30,
+          "xy_from_start_m": [
+            0.006256519081344836,
+            -0.004051087418360161
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794148937606415271,
+      "duration_s": 18.566836596,
+      "samples": 360,
+      "endpoint_shift_m": 0.0039926273724071185,
+      "max_distance_from_start_m": 0.018929498412524545,
+      "p95_distance_from_start_m": 0.013048023697306574,
+      "xy_span_m": [
+        0.03095827347133409,
+        0.026263007439842632
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            0.00022762669474502006,
+            0.0008248212069803702
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            0.0006808140928712958,
+            -0.0016723833907519546
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            0.0004718124649076283,
+            -0.002137903021616549
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            0.0012844080765949673,
+            0.000277166837252648
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794148956445623636,
+      "duration_s": 22.775147199,
+      "samples": 465,
+      "endpoint_shift_m": 0.006002440286869525,
+      "max_distance_from_start_m": 0.015596872350044585,
+      "p95_distance_from_start_m": 0.012243689216056172,
+      "xy_span_m": [
+        0.027212240419833778,
+        0.020608724141183806
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            -0.00029425029247076573,
+            0.003364877603636636
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            -0.001799538054280847,
+            0.0034232570155855874
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            0.00022713354558345777,
+            0.0028817720123551216
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            -0.00015774463559292684,
+            0.0024360271709479783
+          ]
+        },
+        {
+          "time_s": 20,
+          "xy_from_start_m": [
+            -0.001986808365043835,
+            0.003205290725162749
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794148979353947639,
+      "duration_s": 10.556456804,
+      "samples": 208,
+      "endpoint_shift_m": 0.005803249846024607,
+      "max_distance_from_start_m": 0.018116015337230743,
+      "p95_distance_from_start_m": 0.013756246971621472,
+      "xy_span_m": [
+        0.03220865573009141,
+        0.025272484796979137
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            -0.001542627926074347,
+            0.002568963224281691
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            -0.0013093989481403612,
+            0.0038698248888640353
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794148994460928201,
+      "duration_s": 45.794621468,
+      "samples": 884,
+      "endpoint_shift_m": 0.00304171623272113,
+      "max_distance_from_start_m": 0.018639689804298438,
+      "p95_distance_from_start_m": 0.013509790477050566,
+      "xy_span_m": [
+        0.03411255383437606,
+        0.029530463293176053
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            -0.0011728521591714836,
+            0.003428132054550878
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            -0.0007692610785686171,
+            0.003029659994346394
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            -0.00034938259552672046,
+            0.0031420962936016573
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            -0.0006554860399651807,
+            0.00203367504894552
+          ]
+        },
+        {
+          "time_s": 20,
+          "xy_from_start_m": [
+            0.0010343012994133705,
+            0.004518254171284708
+          ]
+        },
+        {
+          "time_s": 25,
+          "xy_from_start_m": [
+            0.00026983345466902176,
+            0.004016621709805157
+          ]
+        },
+        {
+          "time_s": 30,
+          "xy_from_start_m": [
+            0.0019341799498153178,
+            0.004090605669448032
+          ]
+        },
+        {
+          "time_s": 35,
+          "xy_from_start_m": [
+            0.001282939632982899,
+            0.004619974945205066
+          ]
+        },
+        {
+          "time_s": 40,
+          "xy_from_start_m": [
+            0.004524602882235829,
+            0.005401940084697673
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794149040332784414,
+      "duration_s": 37.34263277,
+      "samples": 720,
+      "endpoint_shift_m": 0.0068562225899863926,
+      "max_distance_from_start_m": 0.01923974034312803,
+      "p95_distance_from_start_m": 0.014412057831748508,
+      "xy_span_m": [
+        0.02817259103584019,
+        0.026019988826187817
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            0.0001287485938979427,
+            0.002172467797176128
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            0.00037918124759533933,
+            0.0030927996232185118
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            -0.00041505003878167246,
+            0.0031564723029437122
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            0.0006707878793638933,
+            0.004410572694111086
+          ]
+        },
+        {
+          "time_s": 20,
+          "xy_from_start_m": [
+            0.0025555469837483247,
+            0.005949388525451647
+          ]
+        },
+        {
+          "time_s": 25,
+          "xy_from_start_m": [
+            0.0006029681572798651,
+            0.007107380719555273
+          ]
+        },
+        {
+          "time_s": 30,
+          "xy_from_start_m": [
+            0.004192088191439791,
+            0.005890181916867337
+          ]
+        },
+        {
+          "time_s": 35,
+          "xy_from_start_m": [
+            0.002863391620162803,
+            0.004921955064554038
+          ]
+        }
+      ]
+    },
+    {
+      "start_stamp_ns": 1794149077753605604,
+      "duration_s": 32.844510555,
+      "samples": 624,
+      "endpoint_shift_m": 0.009841222109623451,
+      "max_distance_from_start_m": 0.022574754676657583,
+      "p95_distance_from_start_m": 0.017501786250319583,
+      "xy_span_m": [
+        0.031970292739852635,
+        0.023845945843296287
+      ],
+      "five_second_medians": [
+        {
+          "time_s": 0,
+          "xy_from_start_m": [
+            0.008824488390753227,
+            0.0005285133805628603
+          ]
+        },
+        {
+          "time_s": 5,
+          "xy_from_start_m": [
+            0.005883631354954316,
+            0.0016967369510625593
+          ]
+        },
+        {
+          "time_s": 10,
+          "xy_from_start_m": [
+            0.005444465134919058,
+            2.6620144037516058e-05
+          ]
+        },
+        {
+          "time_s": 15,
+          "xy_from_start_m": [
+            0.006205167924686367,
+            -0.000976698063245185
+          ]
+        },
+        {
+          "time_s": 20,
+          "xy_from_start_m": [
+            0.008005231555423098,
+            -0.0010664370202805064
+          ]
+        },
+        {
+          "time_s": 25,
+          "xy_from_start_m": [
+            0.009182891870807564,
+            -1.1135674917776839e-05
+          ]
+        },
+        {
+          "time_s": 30,
+          "xy_from_start_m": [
+            0.00846779786058241,
+            -0.0037483065574221465
+          ]
+        }
+      ]
+    }
+  ],
+  "window_s": 1.0,
+  "endpoint_s": 0.15,
+  "training_windows": 2053,
+  "training_max_displacement_m": 0.0272889463348683,
+  "candidate_bound_m": 0.03411118291858538,
+  "candidate_rule": "1.25 * training maximum; provisional engineering margin",
+  "holdout_samples": 1755,
+  "holdout_max_displacement_m": 0.025129369605135624,
+  "holdout_reasons": {
+    "WARMUP": 63,
+    "WITHIN_NOISE_ENVELOPE": 1680,
+    "STALE_SAMPLE": 3,
+    "INSUFFICIENT_SAMPLES": 9
+  },
+  "false_motion_rl_correlation": [],
+  "correlation_truncated": false,
+  "stationary_replay_passed": true,
+  "deployable": false,
+  "limitation": "One recording; overlapping windows are correlated. No false-alarm probability or sensitivity to real short movements established. A finite window cannot distinguish arbitrarily slow drift from motion."
+}
