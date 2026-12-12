@@ -53,48 +53,64 @@ class ContinuationAdapterTests(unittest.TestCase):
             for key,value in legacy.items():
                 self.assertEqual(list(typed.command) if key=='command' else getattr(typed,key),value)
 
-    def test_path_requires_current_route_and_fresh_map_in_either_order(self):
-        for path_first in (True, False):
-            n, _, _ = self.node()
-            n.path_evidence = PathEvidence(.5, True, True)
-            n.path_after_ns = n.goals.stamp_ns
-            n.active_session = 'far'
-            n.check_path_pair = lambda: NavigationBridge.check_path_pair(n)
-            header = NS(frame_id='vehicle', stamp=NS(sec=100, nanosec=0))
-            point = NS(x=1., y=0., z=0.)
-            path = NS(header=header, poses=[NS(pose=NS(position=point))]*2)
-            route = NS(active=True, session_id='far', observed_ns=10, goal_revision=1,
-                       goal_stamp=NS(sec=0, nanosec=10), waypoint_revision=2,
-                       waypoint=NS(header=NS(stamp=header.stamp, frame_id='map'), point=point))
-            constraint = NS(header=header, source_pose=NS(header=header), path_revision=1,
-                            terrain_stamp=NS(sec=99, nanosec=800000000), route=route)
-            NavigationBridge.route_waypoint(n, route)
+    @patch('go2_navigation_bridge.time.monotonic_ns', return_value=100_000_000_000)
+    @patch('go2_navigation_bridge.time.monotonic', return_value=100.)
+    def test_plan_requires_current_route_and_fresh_map(self, *_):
+        n, _, _ = self.node()
+        n.path_evidence = PathEvidence(.5, True, True)
+        n.path_after_ns = n.goals.stamp_ns
+        n.active_session, n.last_odom_frame = 'far', 'camera_init'
+        point = NS(x=1., y=0., z=0.)
+        pose = NS(position=point, orientation=NS(x=0., y=0., z=0., w=1.))
+        measurement = NS(sec=99, nanosec=800000000)
+        source = NS(header=NS(stamp=measurement, frame_id='camera_init'), pose=pose)
+        route = NS(active=True, session_id='far', observed_ns=99_950_000_000, goal_revision=1,
+                   goal_stamp=NS(sec=0, nanosec=10), waypoint_revision=2,
+                   waypoint=NS(header=NS(stamp=measurement, frame_id='map'), point=point))
+
+        def plan(i):
+            header = NS(frame_id='vehicle', stamp=NS(sec=99, nanosec=960000000+i))
+            return NS(path=NS(header=header, poses=[NS(pose=pose)]*2),
+                      constraint=NS(header=header, source_pose=source, path_revision=i,
+                                    terrain_stamp=measurement, route=route))
+
+        def rejected(msg):
+            NavigationBridge.local_plan(n, msg)
             self.assertIsNone(n.gate.health['path'])
-            pair = [(NavigationBridge.path, path), (NavigationBridge.path_constraint, constraint)]
-            if not path_first:
-                pair.reverse()
-            with patch('go2_navigation_bridge.time.monotonic', return_value=100.):
-                pair[0][0](n, pair[0][1])
-                self.assertIsNone(n.gate.health['path'])
-                pair[1][0](n, pair[1][1])
-                self.assertAlmostEqual(n.gate.health['path'], 99.8)
-                for key, bad in [('session_id','old'), ('goal_revision',2), ('waypoint_revision',3),
-                                 ('goal_stamp',NS(sec=0,nanosec=9))]:
-                    constraint.route = NS(**{**vars(route),key:bad})
-                    NavigationBridge.path(n, path)
-                    NavigationBridge.path_constraint(n, constraint)
-                    self.assertIsNone(n.gate.health['path'])
-                constraint.route = route
-                constraint.terrain_stamp = NS(sec=98,nanosec=0)
-                NavigationBridge.path(n, path)
-                NavigationBridge.path_constraint(n, constraint)
-                self.assertIsNone(n.gate.health['path'])
-                constraint.terrain_stamp = header.stamp
-                NavigationBridge.route_waypoint(n, NS(active=False, observed_ns=12))
-                NavigationBridge.route_waypoint(n, route)
-                NavigationBridge.path(n, path)
-                NavigationBridge.path_constraint(n, constraint)
-                self.assertIsNone(n.gate.health['path'])
+            self.assertFalse(n.gate.request_received)
+
+        rejected(plan(1))  # A plan cannot authorize its embedded route.
+        NavigationBridge.route_waypoint(n, route)
+        self.assertIsNone(n.gate.health['path'])
+        NavigationBridge.local_plan(n, plan(2))
+        self.assertAlmostEqual(n.gate.health['path'], 99.8)
+        rejected(plan(2))
+        for i, (key, bad) in enumerate([('session_id','old'), ('goal_revision',2),
+                                        ('waypoint_revision',3), ('goal_stamp',NS(sec=0,nanosec=9))], 3):
+            msg = plan(i)
+            msg.constraint.route = NS(**{**vars(route),key:bad})
+            rejected(msg)
+        msg = plan(7)
+        msg.constraint.terrain_stamp = NS(sec=98,nanosec=0)
+        rejected(msg)
+        msg = plan(8)
+        msg.constraint.header = plan(7).path.header
+        rejected(msg)
+        msg = plan(9)
+        msg.constraint.path_revision = 1
+        rejected(msg)
+        msg = plan(10)
+        msg.path.poses.pop()
+        rejected(msg)
+        rejected(plan(9))
+        NavigationBridge.local_plan(n, plan(11))
+        self.assertAlmostEqual(n.gate.health['path'], 99.8)
+        self.assertFalse(n.path_evidence.route_fresh(101_000_000_000, .5))
+        NavigationBridge.route_waypoint(n, NS(active=False, observed_ns=99_990_000_000))
+        NavigationBridge.route_waypoint(n, route)
+        rejected(plan(12))
+        self.assertEqual(n.path_evidence.results['accepted'], 2)
+        self.assertEqual(n.path_evidence.results['stop'], 1)
 
     ## @brief Verify pause revokes cached velocity and path.
     def test_pause_revokes_cached_velocity_and_path(self):

@@ -37,6 +37,48 @@ int main(int argc, char** argv) {
     assert(planner.ReEvaluateGoalPosition(goal, start, false));
     assert(!planner.GetOdomNodePtr());  // No implicit traversability prerequisite.
     assert(std::isfinite(goal->position.x));
+    // The test planner's original goal is (0,0). Occupy it even though the
+    // contour graph has no segments, then swap two equidistant free regions.
+    FARUtil::kObsInflate = 1;
+    PointCloudPtr obs(new pcl::PointCloud<PCLPoint>());
+    PointCloudPtr free(new pcl::PointCloud<PCLPoint>());
+    auto sample = [](float x, float y) {
+      PCLPoint p{};
+      p.x = x; p.y = y; p.z = 0.f;
+      return p;
+    };
+    const Point3D origin(0,0,0);
+    obs->push_back(sample(0,0));
+    for (float sign : {-1.f, 1.f}) {
+      free->clear();
+      free->push_back(sample(.4f * sign, 0));
+      planner.UpdateFreeTerrainGrid(origin, obs, free);
+      assert(planner.ReEvaluateGoalPosition(goal, start, false));
+      assert(planner.GoalCorrectionReason() == "GRID_ORIGIN_OCCUPIED");
+      assert(std::abs(goal->position.x - sign * .3f) < 1.e-5f);
+      assert(std::abs(goal->position.y) < 1.e-5f);
+    }
+    // A diagonal can be closer in XY even if it is farther in grid steps.
+    free->clear();
+    free->push_back(sample(.6f,0));
+    free->push_back(sample(.4f,.4f));
+    planner.UpdateFreeTerrainGrid(origin, obs, free);
+    assert(planner.ReEvaluateGoalPosition(goal, start, false));
+    assert(std::abs(goal->position.x - .3f) < 1.e-5f);
+    assert(std::abs(goal->position.y - .3f) < 1.e-5f);
+    // Mixed cells and square corners outside the disk cannot authorize motion.
+    free->clear();
+    free->push_back(sample(0,0));
+    free->push_back(sample(.8f,.8f));
+    free->push_back(sample(-5.f,0));  // not a neighbour of the leftmost cell
+    free->push_back(sample(0,-5.f));
+    planner.UpdateFreeTerrainGrid(origin, obs, free);
+    assert(!planner.ReEvaluateGoalPosition(goal, start, false));
+    assert(planner.GoalCorrectionReason() == "NO_FREE_CELL");
+    obs->clear();
+    planner.UpdateFreeTerrainGrid(origin, obs, free);
+    assert(planner.ReEvaluateGoalPosition(goal, start, false));
+    assert(goal->position.x == 0.f && goal->position.y == 0.f);
     start->position.x = std::numeric_limits<float>::quiet_NaN();
     const auto previous = goal->position;
     assert(!planner.ReEvaluateGoalPosition(goal, start, false));

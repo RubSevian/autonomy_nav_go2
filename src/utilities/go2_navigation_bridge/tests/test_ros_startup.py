@@ -82,6 +82,11 @@ class RosStartupTest(unittest.TestCase):
                     node = NavigationBridge()
                 # Readiness transport exists, and all loaded settings remain immutable.
                 self.assertEqual(node.typed_ready_pub.topic_name, '/go2/mission/readiness_typed')
+                if node.local_route or node.far_route:
+                    topics = {sub.topic_name for sub in node.subscriptions}
+                    self.assertIn('/local_plan', topics)
+                    self.assertNotIn('/path', topics)
+                    self.assertNotIn('/local_path_constraint', topics)
                 for name, value in parameters.items():
                     if not node.has_parameter(name):
                         continue  # Some settings apply only to stack/clock-aligned stages.

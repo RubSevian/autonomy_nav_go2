@@ -27,6 +27,7 @@
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include "visibility_graph_msg/msg/local_path_constraint.hpp"
+#include "visibility_graph_msg/msg/local_plan.hpp"
 #include "local_planner/narrow_passage.hpp"
 #include "local_planner/unicycle_follower.hpp"
 #include "local_planner/path_reference.hpp"
@@ -150,6 +151,11 @@ bool pathInit = false;
 bool navigationActive = false;
 bool requireFarRoute = false;
 bool requireTerrainStamp = false;
+using LocalPlan = visibility_graph_msg::msg::LocalPlan;
+std::uint64_t plansAccepted = 0, plansRejected = 0, plansStopped = 0;
+std::int64_t lastPlanStamp = 0;
+std::uint64_t lastPlanRevision = 0;
+std::string lastPlanRejection = "NONE";
 double routeTimeoutSec = 1.0;
 local_planner::RouteInput farRoute;
 bool navFwd = true;
@@ -501,32 +507,31 @@ void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr message) {
   applyPendingRoute();
 }
 
-/**
- * @brief Handle incoming navigation active data and update the component state used by its
- *   processing loop.
- * @param[in] active Whether the supplied operation or ownership evidence is currently active.
- */
-void setNavigationActive(bool active)
-{
+void clearTracking() {
+  pendingPath.reset();
+  pendingConstraint.reset();
+  path.poses.clear();
+  pathInit = false;
+  pathReceived = false;
+  constraintReceived = false;
+  constraintValid = false;
+  activePathRevision = 0;
+  constraintMatchesPath = false;
+  vehicleSpeed = 0.0F;
+  vehicleYawRate = 0.0F;
+  resetNarrowHeadingLock();
+  trackedCandidateValid = false;
+  trackedCandidateGroupID = -1;
+  trackedCandidateRotationID = -1;
+  trackedCandidateDirection = 0;
+  trackedCandidateNarrowMode = false;
+}
+
+void setNavigationActive(bool active) {
   navigationActive = active;
-  if (!navigationActive) {
-    pendingPath.reset();
-    pendingConstraint.reset();
-    path.poses.clear();
-    pathInit = false;
-    pathReceived = false;
-    constraintReceived = false;
-    constraintValid = false;
-    activePathRevision = 0;
-    constraintMatchesPath = false;
-    vehicleSpeed = 0.0F;
-    vehicleYawRate = 0.0F;
-    resetNarrowHeadingLock();
-    trackedCandidateValid = false;
-    trackedCandidateGroupID = -1;
-    trackedCandidateRotationID = -1;
-    trackedCandidateDirection = 0;
-    trackedCandidateNarrowMode = false;
+  if (!active) {
+    lastPlanRevision = 0;
+    clearTracking();
   }
 }
 
@@ -537,6 +542,42 @@ void routeHandler(const local_planner::Route::ConstSharedPtr msg)
   if (!farRoute.update(*msg, now)) return;
   if (!same) setNavigationActive(false);
   setNavigationActive(farRoute.valid(now, routeTimeoutSec));
+}
+
+// A local decision cannot activate its own route. Only the independent
+// route/activation subscription may do that. Do not retain motion on errors.
+void planHandler(const LocalPlan::ConstSharedPtr plan) {
+  const auto reject = [](const char* reason) {
+    ++plansRejected;
+    lastPlanRejection = reason;
+    clearTracking();
+  };
+  const auto& c = plan->constraint;
+  const auto stamp = local_planner::stampNs(plan->path.header.stamp);
+  if (stamp <= lastPlanStamp || stamp > nh->now().nanoseconds())
+    return reject("OUT_OF_ORDER_OR_FUTURE");
+  lastPlanStamp = stamp;
+  if (plan->path.header != c.header || c.header.frame_id != "vehicle" || !c.path_revision)
+    return reject("INVALID_HEADER_OR_REVISION");
+  const auto now = local_planner::steadyNs();
+  if (!navigationActive || (requireFarRoute &&
+      (!farRoute.valid(now, routeTimeoutSec) || !farRoute.matches(c.route) ||
+       !c.route.observed_ns || c.route.observed_ns > now ||
+       (now - c.route.observed_ns) * 1.e-9 > routeTimeoutSec ||
+       c.route.waypoint.header.frame_id != "map" || !std::isfinite(c.route.waypoint.point.z) ||
+       local_planner::stampNs(c.route.waypoint.header.stamp) < local_planner::stampNs(c.route.goal_stamp) ||
+       stamp <= local_planner::stampNs(c.route.goal_stamp))))
+    return reject("ROUTE_INACTIVE_OR_CHANGED");
+  if (c.path_revision <= lastPlanRevision) return reject("REVISION_NOT_NEWER");
+  lastPlanRevision = c.path_revision;
+  if (plan->path.poses.empty() || !local_planner::stampNs(c.source_pose.header.stamp))
+    return reject("EMPTY_OR_NO_SOURCE");
+  applyConstraint(visibility_graph_msg::msg::LocalPathConstraint::ConstSharedPtr(plan, &c));
+  if (!constraintValid) return reject("INVALID_ALIGNMENT");
+  applyPath(nav_msgs::msg::Path::ConstSharedPtr(plan, &plan->path));
+  if (!pathInit || !pathReceived) return reject("STALE_OR_INVALID_GEOMETRY");
+  if (plan->path.poses.size() == 1) ++plansStopped;
+  else ++plansAccepted;
 }
 
 /**
@@ -653,6 +694,7 @@ int main(int argc, char** argv)
   nh->declare_parameter<double>("pathTimeoutSec", pathTimeoutSec);
   requireFarRoute = nh->declare_parameter<bool>("requireFarRoute", false);
   requireTerrainStamp = nh->declare_parameter<bool>("requireTerrainStamp", false);
+  const bool useLocalPlan = nh->declare_parameter<bool>("useLocalPlan", false);
   routeTimeoutSec = nh->declare_parameter<double>("routeTimeoutSec", routeTimeoutSec);
   nh->declare_parameter<bool>("allowStaticPath", allowStaticPath);
   nh->declare_parameter<bool>("is_real_robot", is_real_robot);
@@ -705,7 +747,7 @@ int main(int argc, char** argv)
   nh->get_parameter("odomTimeoutSec", odomTimeoutSec);
   nh->get_parameter("pathTimeoutSec", pathTimeoutSec);
   nh->get_parameter("allowStaticPath", allowStaticPath);
-  if (requireFarRoute || requireTerrainStamp) allowStaticPath = false;
+  if (useLocalPlan || requireFarRoute || requireTerrainStamp) allowStaticPath = false;
   nh->get_parameter("is_real_robot", is_real_robot);
   nh->get_parameter("sendSportCommand", sendSportCommand);
   nh->get_parameter("enableNarrowPassageMode", enableNarrowPassageMode);
@@ -734,9 +776,16 @@ int main(int argc, char** argv)
 
   auto subOdom = nh->create_subscription<nav_msgs::msg::Odometry>("/state_estimation", 5, odomHandler);
 
-  auto subPath = nh->create_subscription<nav_msgs::msg::Path>("/path", 5, pathHandler);
-  auto subPathConstraint = nh->create_subscription<visibility_graph_msg::msg::LocalPathConstraint>(
-      "/local_path_constraint", rclcpp::QoS(5).transient_local(), constraintHandler);
+  rclcpp::Subscription<LocalPlan>::SharedPtr subPlan;
+  rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr subPath;
+  rclcpp::Subscription<visibility_graph_msg::msg::LocalPathConstraint>::SharedPtr subPathConstraint;
+  if (useLocalPlan) {
+    subPlan = nh->create_subscription<LocalPlan>("/local_plan", 5, planHandler);
+  } else {
+    subPath = nh->create_subscription<nav_msgs::msg::Path>("/path", 5, pathHandler);
+    subPathConstraint = nh->create_subscription<visibility_graph_msg::msg::LocalPathConstraint>(
+        "/local_path_constraint", rclcpp::QoS(5).transient_local(), constraintHandler);
+  }
 
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subNavigationActive;
   rclcpp::Subscription<local_planner::Route>::SharedPtr subRoute;
@@ -854,7 +903,12 @@ int main(int argc, char** argv)
     add("path_age_sec", pathAge >= 0.0 ? std::to_string(pathAge) : "N/A");
     add("odom_fresh", odomFresh ? "true" : "false"); add("path_fresh", pathFresh ? "true" : "false");
     add("path_init", pathInit ? "true" : "false"); add("path_size", std::to_string(path.poses.size()));
-    add("recovery", "new valid /path automatically re-arms tracking; node restart is not required");
+    add("plan_topic", useLocalPlan ? "/local_plan" : "/path");
+    add("plans_accepted", std::to_string(plansAccepted));
+    add("plans_rejected", std::to_string(plansRejected));
+    add("plans_stopped", std::to_string(plansStopped));
+    add("last_plan_rejection", lastPlanRejection);
+    add("recovery", "a fresh valid plan re-arms tracking on the authorized route");
     add("narrow_state", local_planner::narrowStateName(narrowMachine.state()));
     add("path_revision", std::to_string(activePathRevision));
     add("constraint_revision", constraintReceived ?

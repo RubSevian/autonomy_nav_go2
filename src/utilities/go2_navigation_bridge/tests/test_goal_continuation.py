@@ -12,6 +12,17 @@ from navigation_contract import locomotion_stopped
 
 ## @brief Group the goal continuation regression cases and their isolated fixtures.
 class GoalContinuationTests(unittest.TestCase):
+    def test_unavailable_correction_clears_previous_target(self):
+        for reason in ('NO_FREE_CELL', 'NO_SAFE_REPROJECTION'):
+            g = self.goal()
+            self.status(g, 'ROUTE_COMMITTED', 110, 2.)
+            self.assertIsNotNone(g.adjusted)
+            self.status(g, reason, 111, 2.2)  # Even older FAR may send cached coordinates.
+            self.assertEqual(g.state, 'REPLANNING')
+            self.assertIsNone(g.adjusted)
+            self.status(g, 'ROUTE_COMMITTED', 112, 3.)
+            self.assertEqual(g.state, 'ACTIVE')
+
     ## @brief Build a FAR-mode goal tracker with a fixed accepted original target.
     # @param changes Explicit field overrides applied to the synthetic status/goal fixture.
     # @return `g`.

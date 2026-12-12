@@ -27,7 +27,7 @@ from navigation_recovery import PathRecovery
 from diagnostic_msgs.msg import DiagnosticArray
 from navigation_goal import GoalTracker
 from mission_health import MissionHealth
-from navigation_contract import valid_cloud_layout, locomotion_evidence, PathEvidence, stamp_ns
+from navigation_contract import valid_cloud_layout, locomotion_evidence, PathEvidence
 from localization_pairing import LocalizationPairing, PairingConfig, PoseSample, PairLookupError, pose_errors
 from tf2_ros import Buffer, TransformListener, TransformException
 from rclpy.time import Time
@@ -204,18 +204,19 @@ class NavigationBridge(Node):
             QoSProfile(depth=odom_depth,reliability=ReliabilityPolicy.BEST_EFFORT),event_callbacks=_SUB_EVENTS)
         self.create_subscription(Imu, param('imu_topic', Parameter.Type.STRING), self.imu, qos_profile_sensor_data,event_callbacks=_SUB_EVENTS)
         self.create_subscription(PointCloud2, param('lidar_topic', Parameter.Type.STRING), self.cloud, qos_profile_sensor_data,event_callbacks=_SUB_EVENTS)
-        self.create_subscription(Path, '/path', self.path, 1,event_callbacks=_SUB_EVENTS)
         self.path_evidence = None
         if self.local_route or self.far_route:
-            from visibility_graph_msg.msg import LocalPathConstraint, RouteWaypoint
+            from visibility_graph_msg.msg import LocalPlan, RouteWaypoint
             self.path_evidence = PathEvidence(param('path_timeout_s'), self.far_route,
                                               param('require_terrain_stamp', Parameter.Type.BOOL))
-            self.create_subscription(LocalPathConstraint, '/local_path_constraint',
-                                     self.path_constraint, 1, event_callbacks=_SUB_EVENTS)
+            self.create_subscription(LocalPlan, '/local_plan', self.local_plan, 5,
+                                     event_callbacks=_SUB_EVENTS)
             if self.far_route:
                 self.create_subscription(RouteWaypoint, '/far/route_waypoint', self.route_waypoint,
                     QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
                     event_callbacks=_SUB_EVENTS)
+        else:
+            self.create_subscription(Path, '/path', self.path, 1, event_callbacks=_SUB_EVENTS)
         self.create_subscription(Int8, '/stop', self.stop, 1,event_callbacks=_SUB_EVENTS)
         if self.far_route:
             self.create_subscription(DiagnosticArray, '/far/planner_status', self.far_status, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),event_callbacks=_SUB_EVENTS)
@@ -352,14 +353,14 @@ class NavigationBridge(Node):
     #   retained.
     def path(self, msg):
         valid = (self.header_valid(msg) and msg.header.stamp.sec*1000000000+msg.header.stamp.nanosec > max(self.goals.stamp_ns,getattr(self,'path_after_ns',0))) and msg.header.frame_id == 'vehicle' and len(msg.poses) > 1 and all(math.isfinite(v) for p in msg.poses for v in (p.pose.position.x,p.pose.position.y,p.pose.position.z))
-        if self.path_evidence is None:
-            self.gate.observe('path', valid, time.monotonic(), self.header_age(msg))
-        elif valid:
-            self.path_evidence.path_stamp = stamp_ns(msg.header.stamp)
-            self.check_path_pair()
-        else:
-            self.path_evidence.reset()
-            self.gate.health['path'] = None
+        self.gate.observe('path', valid, time.monotonic(), self.header_age(msg))
+
+    def local_plan(self, msg):
+        age = self.path_evidence.consume_plan(
+            msg, self.get_clock().now().nanoseconds, time.monotonic_ns(), self.goals.stamp_ns,
+            self.path_after_ns, self.active_session, self.gate.sensor_timeout, self.last_odom_frame)
+        self.gate.observe('path', math.isfinite(age), time.monotonic(), age)
+        if not math.isfinite(age):
             self.gate.clear_request()
 
     def route_waypoint(self, msg):
@@ -367,18 +368,6 @@ class NavigationBridge(Node):
             self.gate.health['path'] = None
             self.gate.clear_request()
             self.command_after_ns = self.get_clock().now().nanoseconds
-
-    def path_constraint(self, msg):
-        self.path_evidence.constraint = msg
-        self.check_path_pair()
-
-    def check_path_pair(self):
-        age = self.path_evidence.consume(self.get_clock().now().nanoseconds, self.goals.stamp_ns,
-                                         self.path_after_ns, self.active_session)
-        if age is not None:
-            self.gate.observe('path', math.isfinite(age), time.monotonic(), age)
-            if not math.isfinite(age):
-                self.gate.clear_request()
 
     ## @brief Admit a new stamped operator goal only after pending cancellation is clear.
     # @param msg Original operator PointStamped goal in its declared coordinate frame.
@@ -671,8 +660,9 @@ class NavigationBridge(Node):
                 self.gate.planner_active(False, now)
         self.mission_health.graph([x.endpoint_gid for x in self.graph_snapshot.get('/go2/mission/health')], time.monotonic_ns())
         now = time.monotonic()  # graph/TF work must not renew an aged request
-        if self.path_evidence and not self.gate.fresh(
-                now, self.gate.health.get('path'), self.path_evidence.timeout):
+        if self.path_evidence and (
+                not self.path_evidence.route_fresh(time.monotonic_ns(), self.gate.sensor_timeout)
+                or not self.gate.fresh(now, self.gate.health.get('path'), self.path_evidence.timeout)):
             self.gate.health['path'] = None
             self.gate.clear_request()
         if self.active_hint and self.gate.goal_received:
@@ -743,7 +733,7 @@ class NavigationBridge(Node):
         if now - self.last_status_publish < self.status_period:
             return
         self.last_status_publish = now
-        self.status_pub.publish(String(data=json.dumps(dict(localization_batch=getattr(self,'localization_batch',{}), input_timing=self.input_timing.snapshot(), callback_timing=dict(tick_gap_s=self.tick_gap_s,pre_status_work_s=(time.monotonic_ns()-tick_started_ns)/1e9,pairing_work_s=getattr(self,'pairing_work_s',None)), observed_ns=time.monotonic_ns(), goal=self.goals.snapshot(now), session_id=self.session, input_mode=self.gate.mode, navigation_ready=self.gate.localization_ready(now), localization_recovery_good=self.gate.recovery.good if self.gate.recovery else None, path_recovery=self.path_recovery_state, path_recovery_since=self.path_recovery.since, command_enabled=enabled, cancel_latched=self.gate.cancelled, far_cancel_pending=self.far_cancel_pending or self.far_cancel_future is not None, new_goal_required=self.gate.mode=="stack" and not self.gate.goal_received, block_reason=self.gate.block_reason, tf_error=self.tf_error, tf_pair=self.pairing.snapshot(self.get_clock().now().nanoseconds), health_ages={name: None if stamp is None else now-stamp for name,stamp in self.gate.health.items()}, odom_frame=self.last_odom_frame, requested_command=list(self.gate.request_unscaled), command_scale=self.gate.request_scale, command=list(value), base_locked=self.mission_health.base_locked, return_request_ns=self.mission_health.return_request_ns))))
+        self.status_pub.publish(String(data=json.dumps(dict(local_plan=dict(self.path_evidence.results) if self.path_evidence else None, localization_batch=getattr(self,'localization_batch',{}), input_timing=self.input_timing.snapshot(), callback_timing=dict(tick_gap_s=self.tick_gap_s,pre_status_work_s=(time.monotonic_ns()-tick_started_ns)/1e9,pairing_work_s=getattr(self,'pairing_work_s',None)), observed_ns=time.monotonic_ns(), goal=self.goals.snapshot(now), session_id=self.session, input_mode=self.gate.mode, navigation_ready=self.gate.localization_ready(now), localization_recovery_good=self.gate.recovery.good if self.gate.recovery else None, path_recovery=self.path_recovery_state, path_recovery_since=self.path_recovery.since, command_enabled=enabled, cancel_latched=self.gate.cancelled, far_cancel_pending=self.far_cancel_pending or self.far_cancel_future is not None, new_goal_required=self.gate.mode=="stack" and not self.gate.goal_received, block_reason=self.gate.block_reason, tf_error=self.tf_error, tf_pair=self.pairing.snapshot(self.get_clock().now().nanoseconds), health_ages={name: None if stamp is None else now-stamp for name,stamp in self.gate.health.items()}, odom_frame=self.last_odom_frame, requested_command=list(self.gate.request_unscaled), command_scale=self.gate.request_scale, command=list(value), base_locked=self.mission_health.base_locked, return_request_ns=self.mission_health.return_request_ns))))
 
 ## @brief Spin the gated navigation bridge with explicit signal handling and bounded passive DDS
 #   cleanup.

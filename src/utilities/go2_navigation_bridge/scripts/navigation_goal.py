@@ -361,16 +361,21 @@ class GoalTracker:
             except (ValueError,TypeError):self.progress.invalidate_route('INVALID_ROUTE')
         self.far_reason = values.get('reason_code', '')
         self.correction_reason=values.get('goal_correction_reason','')
-        try:
-            adjusted=[float(values['goal_current_'+a]) for a in 'xyz']
-            if all(math.isfinite(v) for v in adjusted):self.adjusted=adjusted
-        except (KeyError,ValueError,TypeError):pass
+        if self.far_reason in ('NO_FREE_CELL', 'NO_SAFE_REPROJECTION', 'START_OR_GOAL_INVALID',
+                               'START_OR_GRAPH_UNAVAILABLE'):
+            self.adjusted = None
+        else:
+            try:
+                adjusted=[float(values['goal_current_'+a]) for a in 'xyz']
+                if all(math.isfinite(v) for v in adjusted):self.adjusted=adjusted
+            except (KeyError,ValueError,TypeError):pass
         if self.far_mode:
             if self.far_reason in ('GOAL_REACHED','REQUESTED_GOAL_HOLD'):
                 if self.state!='ARRIVAL_CONFIRMING':
                     self.state='REPLANNING' # Only measured original-goal arrival starts confirmation.
             elif self.far_reason in ('ADJUSTED_GOAL_OUTSIDE_TOLERANCE','ADJUSTED_GOAL_WAIT',
-                    'CORRECTION_REJECTED','CORRECTION_UNSTABLE','START_OR_GOAL_INVALID','START_OR_GRAPH_UNAVAILABLE') or values.get('state')=='REPLANNING_STOP':
+                    'CORRECTION_REJECTED','CORRECTION_UNSTABLE','START_OR_GOAL_INVALID','START_OR_GRAPH_UNAVAILABLE',
+                    'NO_FREE_CELL','NO_SAFE_REPROJECTION') or values.get('state')=='REPLANNING_STOP':
                 if self.state!='ARRIVAL_CONFIRMING':self.state='REPLANNING'
             elif self.far_reason=='ROUTE_COMMITTED' and self.state!='ARRIVAL_CONFIRMING':
                 self.state='ACTIVE'

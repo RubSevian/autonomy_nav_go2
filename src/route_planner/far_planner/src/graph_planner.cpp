@@ -32,7 +32,9 @@ void GraphPlanner::Init(const rclcpp::Node::SharedPtr nh, const GraphPlannerPara
     // attemptable planning listener
     attemptable_sub_ = nh_->create_subscription<std_msgs::msg::Bool>("/planning_attemptable", 5, std::bind(&GraphPlanner::AttemptStatusCallBack, this, std::placeholders::_1));
     // initialize terrain grid
-    const int col_num = std::ceil(gp_params_.adjust_radius * 2.0f / FARUtil::kLeafSize);
+    // Put the requested goal at a cell centre. An even 16x16 grid at 10 cm
+    // displaces even its closest centre by 7.07 cm (above the 5 cm gate).
+    const int col_num = 2 * static_cast<int>(std::ceil(gp_params_.adjust_radius / FARUtil::kLeafSize)) + 1;
     Eigen::Vector3i grid_size(col_num, col_num, 1);
     Eigen::Vector3d grid_origin(0,0,0);
     Eigen::Vector3d grid_resolution(FARUtil::kLeafSize, FARUtil::kLeafSize, FARUtil::kLeafSize);
@@ -348,10 +350,14 @@ bool GraphPlanner::ReEvaluateGoalPosition(const NavNodePtr& goal_ptr,
                                           const NavNodePtr& start_ptr,
                                           const bool& is_adjust_height)
 {
+    correction_reason_ = "START_OR_GOAL_INVALID";
     if (!FARPathValidation::IsFiniteNode(goal_ptr) ||
         !FARPathValidation::IsFiniteNode(start_ptr)) return false;
     correction_reason_ = "ORIGINAL_CONNECTION_FREE";
-    if (is_use_internav_goal_) return true; // Existing internav goal needs no adjustment.
+    if (is_use_internav_goal_) {
+        correction_reason_ = "EXISTING_NAV_POINT";
+        return true;
+    }
     if (is_adjust_height && is_global_path_init_ && recorded_path_.size() > 1) { // use path to adjust goal height
         const auto it = recorded_path_.end() - 2;
         if (!is_terrain_associated_) {
@@ -361,61 +367,60 @@ bool GraphPlanner::ReEvaluateGoalPosition(const NavNodePtr& goal_ptr,
         }
         
     }
-    const Eigen::Vector3i ori_sub = free_terrain_grid_->Pos2Sub(origin_goal_pos_.x, origin_goal_pos_.y, grid_center_.z);
-    const Point3D ori_pos_height(origin_goal_pos_.x, origin_goal_pos_.y, goal_ptr->position.z);
-    const bool is_origin_free = ContourGraph::IsPoint3DConnectFreePolygon(ori_pos_height, start_ptr->position);
-    if (is_origin_free) {
-        goal_ptr->position = ori_pos_height;
-    } else { // reproject to nearby free space
-        std::array<int, 4> dx = {-1, 0, 1, 0};
-        std::array<int, 4> dy = { 0, 1, 0,-1};
-        std::deque<int> q;
-        std::unordered_set<int> visited_set;
-        q.push_back(free_terrain_grid_->Sub2Ind(ori_sub));
-        visited_set.insert(free_terrain_grid_->Sub2Ind(ori_sub));
-        int valid_idx = -1;
-        while (!q.empty()) {
-            const int cur_id = q.front();
-            q.pop_front();
-            if (free_terrain_grid_->GetCell(cur_id) == FREE_BIT) {
-                valid_idx = cur_id;
-                break;
-            }
-            for (int i=0; i<4; i++) {
-                Eigen::Vector3i csub = free_terrain_grid_->Ind2Sub(cur_id);
-                csub.x() += dx[i], csub.y() += dy[i], csub.z() = 0;
-                if (!free_terrain_grid_->InRange(csub)) continue;
-                const int cidx = free_terrain_grid_->Sub2Ind(csub);
-                if (!visited_set.count(cidx)) {
-                    q.push_back(cidx);
-                    visited_set.insert(cidx);
-                }
-            }
-        }
-        if (valid_idx == -1) { correction_reason_ = "NO_FREE_CELL"; return false; }
-        if (valid_idx != -1 && free_terrain_grid_->InRange(valid_idx)) {
-            correction_reason_ = "GRID_FREE_CELL";
-            Point3D new_p = Point3D(free_terrain_grid_->Ind2Pos(valid_idx));
-            new_p.z = goal_ptr->position.z;
-            const float pred = (goal_ptr->position - ori_pos_height).norm();
-            const float curd = (new_p - ori_pos_height).norm();
-            if (abs(curd - pred) > FARUtil::kLeafSize && !ContourGraph::IsEdgeCollideBoundary(goal_ptr->position, new_p)) {
-                if (FARUtil::IsDebug) RCLCPP_INFO(nh_->get_logger(), "GP: adjusting goal into free space.");
-                goal_ptr->position = new_p;
-            }
-        } 
-        if (FARUtil::IsNodeInLocalRange(goal_ptr)) {
-            Point3D current_goal_pos = goal_ptr->position;
-            if (ContourGraph::ReprojectPointOutsidePolygons(current_goal_pos, FARUtil::kNearDist)) {
-                correction_reason_ = "POLYGON_REPROJECTION";
-                if (FARUtil::IsDebug) {
-                    const float reproject_dist = (current_goal_pos - origin_goal_pos_).norm_flat();
-                    RCLCPP_INFO(nh_->get_logger(),"GP: current goal is inside polygon, reproject goal position distance to origin goal: %f.", reproject_dist);
-                }
-                goal_ptr->position = current_goal_pos;
-            }
-        }
+    const Point3D origin(origin_goal_pos_.x, origin_goal_pos_.y, goal_ptr->position.z);
+    const auto cell = [&](const Point3D& p) {
+        const auto sub = free_terrain_grid_->Pos2Sub(p.x, p.y, grid_center_.z);
+        return free_terrain_grid_->InRange(sub) ? free_terrain_grid_->GetCell(sub) : INIT_BIT;
+    };
+    // A clear line through the contour graph does not override an occupied cell.
+    // Unknown distant goals can still be handled by the global graph.
+    const bool occupied = cell(origin) & OBS_BIT;
+    if (!occupied &&
+        ContourGraph::IsPoint3DConnectFreePolygon(origin, start_ptr->position)) {
+        goal_ptr->position = origin;
+        return true;
     }
+
+    // Rebuild the candidate from this grid only. Equal radii can denote
+    // opposite sides of an obstacle. Stable index order resolves ties.
+    const Eigen::Vector3i center = free_terrain_grid_->GetSize() / 2;
+    int best = -1;
+    int best_squared = std::numeric_limits<int>::max();
+    for (int i = 0; i < free_terrain_grid_->GetCellNumber(); ++i) {
+        if (free_terrain_grid_->GetCell(i) != FREE_BIT) continue;
+        const int squared = (free_terrain_grid_->Ind2Sub(i) - center).squaredNorm();
+        if (squared >= best_squared ||
+            squared * FARUtil::kLeafSize * FARUtil::kLeafSize >
+                gp_params_.adjust_radius * gp_params_.adjust_radius) continue;
+        Point3D candidate(free_terrain_grid_->Ind2Pos(i));
+        candidate.z = origin.z;
+        if (ContourGraph::IsEdgeCollideBoundary(origin, candidate)) continue;
+        best = i;
+        best_squared = squared;
+    }
+    if (best < 0) { correction_reason_ = "NO_FREE_CELL"; return false; }
+    Point3D candidate(free_terrain_grid_->Ind2Pos(best));
+    candidate.z = origin.z;
+    correction_reason_ = occupied ? "GRID_ORIGIN_OCCUPIED" : "GRID_CONNECTION_BLOCKED";
+    if (FARUtil::IsPointInLocalRange(candidate) &&
+        ContourGraph::ReprojectPointOutsidePolygons(candidate, FARUtil::kNearDist)) {
+        correction_reason_ = "POLYGON_REPROJECTION";
+        Point3D check = candidate;
+        if (!std::isfinite(candidate.x) || !std::isfinite(candidate.y))
+            correction_reason_ = "PROJECTION_INVALID";
+        else if ((candidate - origin).norm_flat() > gp_params_.adjust_radius)
+            correction_reason_ = "PROJECTION_OUT_OF_RADIUS";
+        else if (cell(candidate) & OBS_BIT)
+            correction_reason_ = "PROJECTION_OCCUPIED";
+        else if (cell(candidate) != FREE_BIT)
+            correction_reason_ = "PROJECTION_UNKNOWN";
+        else if (ContourGraph::IsEdgeCollideBoundary(origin, candidate))
+            correction_reason_ = "PROJECTION_CROSSES_BOUNDARY";
+        else if (ContourGraph::ReprojectPointOutsidePolygons(check, FARUtil::kNearDist))
+            correction_reason_ = "PROJECTION_INSIDE_POLYGON";
+        if (correction_reason_ != "POLYGON_REPROJECTION") return false;
+    }
+    goal_ptr->position = candidate;
     return true;
 }
 
@@ -456,7 +461,19 @@ void GraphPlanner::UpdateFreeTerrainGrid(const Point3D& center,
     is_goal_in_freespace_ = false;
     if (!freeCloudIn->empty() || !obsCloudIn->empty()) { // process terrain cloud
         const int C_IF = FARUtil::kObsInflate;
+        // Grid::Pos2Sub maps every negative out-of-bounds coordinate to -1.
+        // Cull before dilation so a distant return cannot mark the first row.
+        const auto lower = free_terrain_grid_->GetOrigin();
+        const auto resolution = free_terrain_grid_->GetResolution();
+        const auto size = free_terrain_grid_->GetSize();
+        const auto overlaps = [&](const PCLPoint& p, int padding) {
+            return p.x >= lower.x() - padding * resolution.x() &&
+                   p.y >= lower.y() - padding * resolution.y() &&
+                   p.x < lower.x() + (size.x() + padding) * resolution.x() &&
+                   p.y < lower.y() + (size.y() + padding) * resolution.y();
+        };
         for (const auto& point : obsCloudIn->points) { // Set obstacle cloud in free terrain grid
+            if (!overlaps(point, C_IF)) continue;
             Eigen::Vector3i c_sub = free_terrain_grid_->Pos2Sub(point.x, point.y, grid_center_.z);
             for (int i = -C_IF; i <= C_IF; i++) {
                 for (int j = -C_IF; j <= C_IF; j++) {
@@ -470,6 +487,7 @@ void GraphPlanner::UpdateFreeTerrainGrid(const Point3D& center,
             }
         }
         for (const auto& point : freeCloudIn->points) { // Set free cloud in free terrain grid
+            if (!overlaps(point, 1)) continue;
             Eigen::Vector3i c_sub = free_terrain_grid_->Pos2Sub(point.x, point.y, grid_center_.z);
             for (int i = -1; i <= 1; i++) {
                 for (int j = -1; j <= 1; j++) {

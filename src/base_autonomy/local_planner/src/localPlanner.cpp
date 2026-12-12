@@ -35,6 +35,7 @@
 #include <sensor_msgs/msg/imu.h>
 
 #include "visibility_graph_msg/msg/local_path_constraint.hpp"
+#include "visibility_graph_msg/msg/local_plan.hpp"
 #include "local_planner/path_reference.hpp"
 #include "local_planner/navigation_input.hpp"
 #include "local_planner/narrow_passage.hpp"
@@ -1454,6 +1455,17 @@ int main(int argc, char** argv)
   auto pubPath = nh->create_publisher<nav_msgs::msg::Path>("/path", 5);
   auto pubPathConstraint = nh->create_publisher<visibility_graph_msg::msg::LocalPathConstraint>(
       "/local_path_constraint", rclcpp::QoS(5).transient_local());
+  auto pubPlan = nh->create_publisher<visibility_graph_msg::msg::LocalPlan>("/local_plan", 5);
+  const auto publishPlan = [&](const nav_msgs::msg::Path& path,
+                               const visibility_graph_msg::msg::LocalPathConstraint& constraint) {
+    visibility_graph_msg::msg::LocalPlan plan;
+    plan.path = path;
+    plan.constraint = constraint;
+    pubPlan->publish(plan);
+    // Keep RViz, bag tools and upstream demo subscribers compatible.
+    pubPathConstraint->publish(constraint);
+    pubPath->publish(path);
+  };
   localStatusPub = nh->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
       "/local_planner/status", rclcpp::QoS(1).transient_local());
   collisionEnvelopePub = nh->create_publisher<visualization_msgs::msg::MarkerArray>(
@@ -2119,8 +2131,7 @@ int main(int argc, char** argv)
           constraint.best_score = bestScore;
           constraint.switch_reason = switchReason;
           constraint.reason = selectedRequiresAlignment ? "ORIENTATION_CRITICAL" : "NORMAL";
-          pubPathConstraint->publish(constraint);
-          pubPath->publish(path);
+          publishPlan(path, constraint);
           publishNarrowMarkers(path, selectedRequiresAlignment,
                                localStatus.selectedTurnRadius);
           publishLocalStatus("PATH_PUBLISHED", "PATH_PUBLISHED", "selected local path published", true);
@@ -2225,8 +2236,7 @@ int main(int argc, char** argv)
         constraint.best_score = localStatus.bestScore;
         constraint.switch_reason = pathSwitchReason;
         constraint.reason = stopReason;
-        pubPathConstraint->publish(constraint);
-        pubPath->publish(path);
+        publishPlan(path, constraint);
         publishNarrowMarkers(path, false, 0.0);
 
         #if PLOTPATHSET == 1

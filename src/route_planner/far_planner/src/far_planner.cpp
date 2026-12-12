@@ -81,7 +81,9 @@ void FARMaster::PublishPlannerStatus(const std::string& state, const std::string
   if (goal_ptr != NULL) {
     goal_current_ = goal_ptr->position;
     graph_goal_origin_ = graph_planner_.GetOriginNodePos(false);
-    has_goal_current_ = true;
+    // On failure the graph node can still contain the last accepted position.
+    has_goal_current_ = code != "NO_FREE_CELL" && code != "NO_SAFE_REPROJECTION" &&
+                        code != "START_OR_GOAL_INVALID" && code != "START_OR_GRAPH_UNAVAILABLE";
     has_graph_goal_origin_ = true;
     goal_has_parent_ = goal_ptr->parent != NULL;
     goal_has_free_parent_ = goal_ptr->free_parent != NULL;
@@ -541,6 +543,7 @@ void FARMaster::PlanningCallBack() {
   if (!is_init_completed_ || !is_graph_init_) return;
   const NavNodePtr goal_ptr = graph_planner_.GetGoalNodePtr();
   if (odom_node_ptr_ == NULL || nav_graph_.empty()) {
+    goal_approach_.Reset();
     PublishNavigationActive(false);
     PublishPlannerStatus("PLANNING_WAIT", "START_OR_GRAPH_UNAVAILABLE",
                          "planning deferred: start vertex or V-Graph is unavailable");
@@ -561,9 +564,16 @@ void FARMaster::PlanningCallBack() {
   goal_local_free_count_ = goal_free->size();
   graph_planner_.UpdateFreeTerrainGrid(ori_p, goal_obs, goal_free);
   if (!graph_planner_.ReEvaluateGoalPosition(goal_ptr, odom_node_ptr_, !master_params_.is_multi_layer)) {
+    goal_approach_.Reset();
+    has_goal_current_ = false;
+    is_planner_running_ = false;
     PublishNavigationActive(false);
-    PublishPlannerStatus("PLANNING_WAIT", "START_OR_GOAL_INVALID",
-                         "goal adjustment deferred: start or goal pose is invalid");
+    const auto& reason = graph_planner_.GoalCorrectionReason();
+    if (reason == "START_OR_GOAL_INVALID")
+      PublishPlannerStatus("PLANNING_WAIT", reason, "invalid start or goal pose");
+    else
+      PublishPlannerStatus("GOAL_HOLD", reason == "NO_FREE_CELL" ? reason : "NO_SAFE_REPROJECTION",
+                           "no verified correction on current terrain");
     return;
   }
   goal_current_ = goal_ptr->position;

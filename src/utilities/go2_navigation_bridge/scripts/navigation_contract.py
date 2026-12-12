@@ -3,6 +3,7 @@
 """Navigation wire contracts; full point processing belongs to Point-LIO."""
 import yaml
 import math
+from collections import Counter
 
 
 def stamp_ns(stamp):
@@ -12,7 +13,7 @@ def stamp_ns(stamp):
 
 
 class PathEvidence:
-    """Keep the latest path and constraint only. Either topic can arrive first."""
+    """Validate a local decision against independently received route authority."""
 
     def __init__(self, timeout, far, terrain):
         if not math.isfinite(timeout) or timeout <= 0:
@@ -20,11 +21,8 @@ class PathEvidence:
         self.timeout, self.far, self.terrain = timeout, far, terrain
         self.route = None
         self.observed_ns = 0
-        self.reset()
-
-    def reset(self):
-        self.path_stamp = 0
-        self.constraint = None
+        self.last_stamp = self.last_revision = 0
+        self.results = Counter()
 
     @staticmethod
     def key(route):
@@ -46,22 +44,50 @@ class PathEvidence:
         if key == self.route:
             return False
         self.route = key
-        self.reset()
+        self.last_revision = 0
         return True
 
-    def consume(self, now_ns, goal_ns, after_ns, session):
-        # A missing partner never renews the previous observation.
-        msg = self.constraint
-        stamp = self.path_stamp
-        if not stamp or msg is None or stamp != stamp_ns(msg.header.stamp):
-            return None
-        self.reset()
-        if (stamp <= max(goal_ns, after_ns) or stamp > now_ns or not msg.path_revision
-                or msg.header.frame_id != 'vehicle'):
-            return math.inf
-        if self.far and (not self.route or self.route[:2] != (session, goal_ns)
-                         or self.key(msg.route) != self.route):
-            return math.inf
+    def route_fresh(self, steady_ns, timeout):
+        return not self.far or (self.route is not None and
+                                0 <= steady_ns - self.observed_ns <= timeout * 1e9)
+
+    def consume_plan(self, plan, now_ns, steady_ns, goal_ns, after_ns, session, route_timeout,
+                     odom_frame):
+        """Return the age of the oldest input or infinity. Never queue a rejected plan."""
+        def finish(reason, age=math.inf):
+            self.results[reason] += 1
+            return age
+
+        path, msg = plan.path, plan.constraint
+        stamp = stamp_ns(path.header.stamp)
+        if stamp <= max(self.last_stamp, goal_ns, after_ns) or stamp > now_ns:
+            return finish('invalid_time')
+        self.last_stamp = stamp
+        if (stamp != stamp_ns(msg.header.stamp) or path.header.frame_id != 'vehicle'
+                or msg.header.frame_id != 'vehicle' or not msg.path_revision):
+            return finish('invalid_header')
+        if self.far and (not self.route_fresh(steady_ns, route_timeout)
+                         or not msg.route.observed_ns
+                         or not 0 <= steady_ns - msg.route.observed_ns <= route_timeout * 1e9
+                         or self.route[:2] != (session, goal_ns) or self.key(msg.route) != self.route):
+            return finish('route_inactive_or_changed')
+        if msg.path_revision <= self.last_revision:
+            return finish('old_revision')
+        self.last_revision = msg.path_revision
+        if len(path.poses) <= 1:
+            return finish('stop')
+        source = msg.source_pose
+        q = source.pose.orientation
+        norm = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w
+        if (source.header.frame_id != odom_frame or odom_frame not in ('map', 'camera_init')
+                or not math.isfinite(norm) or norm < 1.e-12
+                or not all(math.isfinite(v) for p in (source, *path.poses)
+                           for v in (p.pose.position.x, p.pose.position.y, p.pose.position.z))):
+            return finish('invalid_geometry')
+        age = self.input_age(msg, stamp, now_ns)
+        return finish('accepted' if math.isfinite(age) else 'stale_input', age)
+
+    def input_age(self, msg, stamp, now_ns):
         source = stamp_ns(msg.source_pose.header.stamp)
         terrain = stamp_ns(msg.terrain_stamp) if self.terrain else source
         if not (0 < source <= stamp and 0 < terrain <= stamp):

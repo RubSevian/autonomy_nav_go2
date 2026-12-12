@@ -101,6 +101,7 @@ def _stack(context):
             parameters[name]['routeTimeoutSec'] = float(bridge['sensor_timeout_s'])
         parameters['localPlanner']['terrainTimeoutSec'] = parameters['pathFollower']['pathTimeoutSec']
         parameters['pathFollower']['requireTerrainStamp'] = parameters['localPlanner']['useTerrainAnalysis']
+        parameters['pathFollower']['useLocalPlan'] = True
         for package, executable in (('local_planner','localPlanner'), ('local_planner','pathFollower'),
                                     ('terrain_analysis','terrainAnalysis'), ('terrain_analysis_ext','terrainAnalysisExt')):
             actions.append(Node(package=package, executable=executable, name=executable, parameters=[parameters[executable]],

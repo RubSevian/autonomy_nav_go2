@@ -56,6 +56,7 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
                 assert params['requireFarRoute'] == (stage == 'far')
                 assert params['routeTimeoutSec'] == bridge_parameters['sensor_timeout_s']
             assert by_name['pathFollower']['parameters'][0]['requireTerrainStamp']
+            assert by_name['pathFollower']['parameters'][0]['useLocalPlan']
             assert bridge_parameters['require_terrain_stamp']
             assert bridge_parameters['path_timeout_s'] == by_name['pathFollower']['parameters'][0]['pathTimeoutSec']
             assert (by_name['localPlanner']['parameters'][0]['terrainTimeoutSec'] ==
