@@ -15,6 +15,35 @@ struct FARGoalContractTest {
    *   `has_committed_route_`, `navigation_active_`, `PublishNavigationActive`.
    */
   static void Run(FARMaster& planner) {
+    planner.master_params_.world_frame = "map";
+    planner.master_params_.voxel_dim = .01f;
+    FARUtil::kFreeZ = .1f;
+    PointCloud source;
+    PCLPoint p{};
+    p.x = 1.f;
+    p.intensity = .01f;
+    source.push_back(p);
+    p.x = 2.f;
+    p.intensity = .25f;
+    source.push_back(p);
+    auto cloud = std::make_shared<sensor_msgs::msg::PointCloud2>();
+    pcl::toROSMsg(source, *cloud);
+    cloud->header.frame_id = "map";
+    PointCloudPtr out(new PointCloud), free(new PointCloud), obs(new PointCloud);
+    assert(planner.ProcessCloud(cloud, out));
+    FARUtil::ExtractFreeAndObsCloud(out, free, obs);
+    assert(free->size() == 1 && free->front().x == 1.f);
+    assert(obs->size() == 1 && obs->front().x == 2.f);
+    out->clear();
+    p.x = 42.f;
+    out->push_back(p);
+    cloud->header.frame_id = "unknown_lidar_frame";
+    assert(!planner.ProcessCloud(cloud, out));
+    assert(out->size() == 1 && out->front().x == 42.f);
+    cloud->header.frame_id.clear();
+    assert(!planner.ProcessCloud(cloud, out));
+    assert(out->size() == 1 && out->front().x == 42.f);
+
     auto a=std::make_shared<NavNode>(); auto b=std::make_shared<NavNode>();
     a->position=Point3D(0,0,0); b->position=Point3D(1,2,0);
     const auto snapshot=FARMaster::RouteGeometry({a,b});

@@ -51,6 +51,15 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
             assert slam['parameters'][0]['common.imu_topic']=='/utlidar/transformed_raw_imu'
             assert slam['parameters'][0]['use_imu_as_input'] is False
         if stage in ('local','far'):
+            for name in ('localPlanner', 'pathFollower'):
+                params = by_name[name]['parameters'][0]
+                assert params['requireFarRoute'] == (stage == 'far')
+                assert params['routeTimeoutSec'] == bridge_parameters['sensor_timeout_s']
+            assert by_name['pathFollower']['parameters'][0]['requireTerrainStamp']
+            assert bridge_parameters['require_terrain_stamp']
+            assert bridge_parameters['path_timeout_s'] == by_name['pathFollower']['parameters'][0]['pathTimeoutSec']
+            assert (by_name['localPlanner']['parameters'][0]['terrainTimeoutSec'] ==
+                    by_name['pathFollower']['parameters'][0]['pathTimeoutSec'])
             assert ('/cmd_vel','/navigation/cmd_vel') in by_name['pathFollower']['remappings']
             assert by_name['pathFollower']['parameters'][0]['sendSportCommand'] is False
             assert by_name['localPlanner']['parameters'][0]['goalCloseDis']==.75
@@ -59,6 +68,8 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
             assert by_name['pathFollower']['parameters'][0]['minApproachSpeed']==.10
         if stage=='far':
             assert ('/terrain_cloud','/terrain_map_ext') in by_name['far_planner']['remappings']
+            assert ('/terrain_local_cloud','/terrain_map') in by_name['far_planner']['remappings']
+            assert ('/scan_cloud','/registered_scan') in by_name['far_planner']['remappings']
             assert by_name['far_planner']['parameters'][0]['g_planner/converge_distance']==.10
             recorder=by_name['manual_drift_recorder']
             assert recorder['executable']=='nav_drift.py'
@@ -67,11 +78,16 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
                 '--sensor-offset-y',str(by_name['localPlanner']['parameters'][0]['sensorOffsetY'])]
         else:
             assert 'manual_drift_recorder' not in by_name
-    c=context('far');c.launch_configurations['observe_only']='true'
-    captured.clear();m._stack(c)
-    bridge=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')
-    assert ('/cmd_vel','/diagnostics/manual_nav/cmd_vel') in bridge['remappings']
-    assert ('/go2/mission/readiness','/diagnostics/manual_nav/readiness') in bridge['remappings']
+        bridge=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')
+        assert not bridge['remappings']
+        c=context(stage);c.launch_configurations['observe_only']='true'
+        captured.clear();m._stack(c)
+        bridge=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')
+        assert dict(bridge['remappings']) == {
+            '/cmd_vel': '/diagnostics/manual_nav/cmd_vel',
+            '/go2/mission/readiness': '/diagnostics/manual_nav/readiness',
+            '/go2/mission/readiness_typed': '/diagnostics/manual_nav/readiness_typed',
+        }
     assert bridge['parameters'][0]['require_clock_alignment'] is True
     relay=next(x for x in captured if x['package']=='transform_sensors')
     assert relay['parameters'][0]['time_alignment_variant']=='bounded_common_v1'

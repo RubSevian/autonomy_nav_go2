@@ -52,7 +52,10 @@ processes=[]
 logs=[]
 try:
     for package,executable,params in (
-        ('go2_navigation_bridge','go2_navigation_bridge.py',dict(profile['bridge'],goal_tolerance_m=profile['local']['goal_tolerance_m'],input_mode='stack',local_route=True)),
+        ('go2_navigation_bridge','go2_navigation_bridge.py',dict(profile['bridge'],
+            goal_tolerance_m=profile['local']['goal_tolerance_m'],input_mode='stack',
+            local_route=True, far_route=False, path_timeout_s=components['pathFollower']['pathTimeoutSec'],
+            require_terrain_stamp=components['localPlanner']['useTerrainAnalysis'])),
         ('local_planner','localPlanner',components['localPlanner']),
         ('local_planner','pathFollower',components['pathFollower'])):
         command=['ros2','run',package,executable,'--ros-args']

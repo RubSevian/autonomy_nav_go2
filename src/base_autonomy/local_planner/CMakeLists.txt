@@ -67,6 +67,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_narrow_passage test/test_narrow_passage.cpp)
   ament_add_gtest(test_unicycle_follower test/test_unicycle_follower.cpp)
   ament_add_gtest(test_path_reference test/test_path_reference.cpp)
+  ament_add_gtest(test_navigation_input test/test_navigation_input.cpp)
+  ament_target_dependencies(test_navigation_input sensor_msgs visibility_graph_msg)
 endif()
 
 ament_package()

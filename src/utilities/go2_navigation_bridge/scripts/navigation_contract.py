@@ -4,6 +4,71 @@
 import yaml
 import math
 
+
+def stamp_ns(stamp):
+    if stamp.sec < 0 or not 0 <= stamp.nanosec < 1_000_000_000:
+        return 0
+    return stamp.sec * 1_000_000_000 + stamp.nanosec
+
+
+class PathEvidence:
+    """Keep the latest path and constraint only. Either topic can arrive first."""
+
+    def __init__(self, timeout, far, terrain):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('Invalid path_timeout_s')
+        self.timeout, self.far, self.terrain = timeout, far, terrain
+        self.route = None
+        self.observed_ns = 0
+        self.reset()
+
+    def reset(self):
+        self.path_stamp = 0
+        self.constraint = None
+
+    @staticmethod
+    def key(route):
+        if not route.active:
+            return None
+        p = route.waypoint.point
+        goal = stamp_ns(route.goal_stamp)
+        if (route.session_id and route.goal_revision and route.waypoint_revision
+                and 0 < goal <= stamp_ns(route.waypoint.header.stamp)
+                and route.waypoint.header.frame_id == 'map' and all(map(math.isfinite, (p.x,p.y,p.z)))):
+            return (route.session_id, goal, route.goal_revision, route.waypoint_revision, p.x, p.y)
+        return None
+
+    def update_route(self, route, now_ns):
+        if not self.observed_ns < route.observed_ns <= now_ns:
+            return False
+        self.observed_ns = route.observed_ns
+        key = self.key(route)
+        if key == self.route:
+            return False
+        self.route = key
+        self.reset()
+        return True
+
+    def consume(self, now_ns, goal_ns, after_ns, session):
+        # A missing partner never renews the previous observation.
+        msg = self.constraint
+        stamp = self.path_stamp
+        if not stamp or msg is None or stamp != stamp_ns(msg.header.stamp):
+            return None
+        self.reset()
+        if (stamp <= max(goal_ns, after_ns) or stamp > now_ns or not msg.path_revision
+                or msg.header.frame_id != 'vehicle'):
+            return math.inf
+        if self.far and (not self.route or self.route[:2] != (session, goal_ns)
+                         or self.key(msg.route) != self.route):
+            return math.inf
+        source = stamp_ns(msg.source_pose.header.stamp)
+        terrain = stamp_ns(msg.terrain_stamp) if self.terrain else source
+        if not (0 < source <= stamp and 0 < terrain <= stamp):
+            return math.inf
+        age = (now_ns - min(source, terrain)) / 1e9
+        return age if age <= self.timeout else math.inf
+
 # Same safe YAML constructors/resolvers, backed by libyaml when available.
 # The full diagnostic payload is parsed at 10Hz; pure-Python SafeLoader was
 # a measured hot path even though readiness uses only these five fields.

@@ -52,13 +52,14 @@ def _stack(context):
     if stage != 'command_test' and sensors.get('time_alignment_variant') != 'bounded_common_v1':
         raise ValueError('Normal NAV requires bounded_common_v1 clock mapping')
     bridge_params['require_clock_alignment'] = stage != 'command_test'
-    # Sensors/planners remain on their normal topics. Both control outputs of
-    # the adapter are disconnected from the leg controller in manual sessions.
+    # Keep both readiness formats and the command off the live R3 topics.
     bridge_remaps = [('/cmd_vel', '/diagnostics/manual_nav/cmd_vel'),
-                     ('/go2/mission/readiness', '/diagnostics/manual_nav/readiness')] if observe_only else []
+                     ('/go2/mission/readiness', '/diagnostics/manual_nav/readiness'),
+                     ('/go2/mission/readiness_typed', '/diagnostics/manual_nav/readiness_typed')] if observe_only else []
     actions = []
     if stage == 'command_test':
-        return [Node(package='go2_navigation_bridge', executable='go2_navigation_bridge.py', parameters=[dict(bridge_params, input_mode='command_test')], output='screen')]
+        return [Node(package='go2_navigation_bridge', executable='go2_navigation_bridge.py',
+                     parameters=[dict(bridge_params, input_mode='command_test')], remappings=bridge_remaps, output='screen')]
     calibration = Path(get('calibration_path')).expanduser()
     if not calibration.is_file():
         raise ValueError('Real IMU calibration file required: ' + str(calibration))
@@ -82,6 +83,9 @@ def _stack(context):
     actions += [Node(package='tf2_ros', executable='static_transform_publisher', name='nav_map_camera_init', arguments=['--frame-id','map','--child-frame-id','camera_init']),
                 Node(package='tf2_ros', executable='static_transform_publisher', name='nav_aft_sensor', arguments=['--frame-id','aft_mapped','--child-frame-id','sensor']),
                 Node(package='tf2_ros', executable='static_transform_publisher', name='nav_sensor_vehicle', arguments=['--frame-id','sensor','--child-frame-id','vehicle','--x',str(-offsets[0]),'--y',str(-offsets[1])])]
+    if stage in ('local', 'far'):
+        bridge_params['path_timeout_s'] = float(parameters['pathFollower']['pathTimeoutSec'])
+        bridge_params['require_terrain_stamp'] = parameters['localPlanner']['useTerrainAnalysis']
     actions.append(Node(package='go2_navigation_bridge', executable='go2_navigation_bridge.py', parameters=[dict(bridge_params, input_mode='stack', local_route=stage == 'local', far_route=stage == 'far')], remappings=bridge_remaps, output='screen'))
     actions.append(Node(package='rviz2', executable='rviz2', name='real_nav_rviz',
                         arguments=['-d',str(share/'config/real_navigation.rviz')],
@@ -90,13 +94,22 @@ def _stack(context):
     if stage in ('local','far'):
         # Remap planner output only; bridge publishes /cmd_vel diagnostics and the atomic R3 envelope.
         parameters['localPlanner']['pathFolder'] = str(Path(get_package_share_directory('local_planner'))/'paths')
+        # FAR hands over one stamped decision. The standalone local stage
+        # still receives a direct PointStamped goal from RViz.
+        for name in ('localPlanner', 'pathFollower'):
+            parameters[name]['requireFarRoute'] = stage == 'far'
+            parameters[name]['routeTimeoutSec'] = float(bridge['sensor_timeout_s'])
+        parameters['localPlanner']['terrainTimeoutSec'] = parameters['pathFollower']['pathTimeoutSec']
+        parameters['pathFollower']['requireTerrainStamp'] = parameters['localPlanner']['useTerrainAnalysis']
         for package, executable in (('local_planner','localPlanner'), ('local_planner','pathFollower'),
                                     ('terrain_analysis','terrainAnalysis'), ('terrain_analysis_ext','terrainAnalysisExt')):
             actions.append(Node(package=package, executable=executable, name=executable, parameters=[parameters[executable]],
                                 remappings=[('/cmd_vel','/navigation/cmd_vel')] if executable == 'pathFollower' else [], output='screen'))
         if stage == 'far':
+            # Only TerrainAnalysis encodes height above local ground in intensity.
             actions.append(Node(package='far_planner', executable='far_planner', name='far_planner', parameters=[parameters['far_planner']],
-                                remappings=[('/odom_world','/state_estimation'),('/terrain_cloud','/terrain_map_ext'),('/scan_cloud','/terrain_map'),('/terrain_local_cloud','/registered_scan')], output='screen'))
+                                remappings=[('/odom_world','/state_estimation'),('/terrain_cloud','/terrain_map_ext'),
+                                            ('/scan_cloud','/registered_scan'),('/terrain_local_cloud','/terrain_map')], output='screen'))
             actions.append(Node(package='graph_decoder', executable='graph_decoder', name='graph_decoder', parameters=[parameters['graph_decoder']], output='screen'))
     if stage == 'far' and profile['recording']['enabled']:
         recording = profile['recording']

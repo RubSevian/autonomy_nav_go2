@@ -4,6 +4,11 @@ std_msgs/Header header
 # Its stamp is measurement time; header.stamp pairs the published path/constraint.
 geometry_msgs/PoseStamped source_pose
 
+# Preserve observation time independently from path publication time.
+builtin_interfaces/Time terrain_stamp
+# Empty for a directly supplied local waypoint. Required in FAR mode.
+RouteWaypoint route
+
 uint64 path_revision
 bool requires_alignment
 float32 lateral_clearance

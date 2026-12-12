@@ -22,6 +22,7 @@ find_package(rosidl_default_generators REQUIRED)
 set(msg_files
   "msg/Node.msg"
   "msg/Graph.msg"
+  "msg/RouteWaypoint.msg"
   "msg/LocalPathConstraint.msg"
 )
 

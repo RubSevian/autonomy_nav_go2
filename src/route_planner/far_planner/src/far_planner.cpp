@@ -238,6 +238,8 @@ void FARMaster::Init() {
   joy_command_sub_    = nh_->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, std::bind(&FARMaster::JoyCommandCallBack, this, std::placeholders::_1));
   update_command_sub_ = nh_->create_subscription<std_msgs::msg::Bool>("/update_visibility_graph", 5, std::bind(&FARMaster::UpdateCommandCallBack, this, std::placeholders::_1));
   goal_pub_           = nh_->create_publisher<geometry_msgs::msg::PointStamped>("/way_point",5);
+  route_waypoint_pub_ = nh_->create_publisher<visibility_graph_msg::msg::RouteWaypoint>(
+      "/far/route_waypoint", rclcpp::QoS(1).transient_local());
   planner_status_pub_ = nh_->create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/far/planner_status", rclcpp::QoS(1).transient_local());
   boundary_pub_       = nh_->create_publisher<geometry_msgs::msg::PolygonStamped>("/navigation_boundary",5);
 
@@ -641,9 +643,13 @@ void FARMaster::PlanningCallBack() {
     const Point3D old_waypoint = committed_waypoint_;
     const bool had_old_waypoint = has_committed_waypoint_;
     const std::uint64_t candidate_hash = route_hash(candidate_path);
-    const bool waypoint_changed = !has_committed_waypoint_ ||
-        (candidate_waypoint - committed_waypoint_).norm() > FARUtil::kEpsilon;
-    const bool route_changed = !has_committed_route_ || candidate_hash != committed_route_hash_ || waypoint_changed;
+    // Both downstream planners steer in XY. A new ground height alone must
+    // update the 3-D visualization without restarting acceleration at 5 Hz.
+    const bool planar_handoff = !has_committed_route_ || !has_committed_waypoint_ ||
+        candidate_hash != committed_route_hash_ || candidate_waypoint.x != old_waypoint.x ||
+        candidate_waypoint.y != old_waypoint.y;
+    const bool route_changed = planar_handoff ||
+        std::abs(candidate_waypoint.z - old_waypoint.z) > FARUtil::kEpsilon;
     // Commit all route metadata before publishing the corresponding waypoint.
     // A failed candidate never mutates the committed route.
     LogLifecycleTransition("ROUTE_SEARCH_SUCCESS", "PLANNING");
@@ -655,7 +661,7 @@ void FARMaster::PlanningCallBack() {
       has_committed_waypoint_ = true;
       has_committed_route_ = true;
       ++committed_route_revision_;
-      ++waypoint_revision_;
+      if (planar_handoff) ++waypoint_revision_;
       nav_node_ptr_ = candidate_nav;
       goal_waypoint_stamped_.header.stamp = nh_->now();
       goal_waypoint_stamped_.header.frame_id = master_params_.world_frame;
@@ -683,6 +689,7 @@ void FARMaster::PlanningCallBack() {
       goal_waypoint_stamped_.header.stamp = nh_->now();
       goal_pub_->publish(goal_waypoint_stamped_);
     }
+    PublishRouteWaypoint(true);
     PublishPlannerStatus("WAYPOINT_PUBLISHED", "ROUTE_COMMITTED",
         "validated FAR route committed and waypoint handed off");
     is_planner_running_ = true;
@@ -1123,16 +1130,17 @@ void FARMaster::OdomCallBack(const nav_msgs::msg::Odometry::SharedPtr msg) {
  * @param[in] cloudOut Cloud out geometry in the coordinate system of the other supplied geometry
  *   values.
  */
-void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, const PointCloudPtr cloudOut) 
+bool FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, const PointCloudPtr cloudOut)
 {
-  pcl::PointCloud<PCLPoint> temp_cloud;
-  pcl::fromROSMsg(*pc, temp_cloud);
-  cloudOut->clear(), *cloudOut = temp_cloud;
-  if (cloudOut->empty()) return;
-  FARUtil::FilterCloud(cloudOut, master_params_.voxel_dim);
+  // Never expose a partly processed cloud to the next map update.
+  PointCloudPtr candidate(new PointCloud);
+  pcl::fromROSMsg(*pc, *candidate);
+  if (candidate->empty() || pc->header.frame_id.empty()) return false;
+  FARUtil::FilterCloud(candidate, master_params_.voxel_dim);
   // transform cloud frame
   std::string cloud_frame = pc->header.frame_id;
-  FARUtil::RemoveNanInfPoints(cloudOut);
+  FARUtil::RemoveNanInfPoints(candidate);
+  if (candidate->empty()) return false;
   if (!FARUtil::IsSameFrameID(cloud_frame, master_params_.world_frame)) {
     if (FARUtil::IsDebug) RCLCPP_WARN_ONCE(nh_->get_logger(),"FARMaster: cloud frame does NOT match with world frame!");
     try
@@ -1140,7 +1148,7 @@ void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, 
       FARUtil::TransformPCLFrame(cloud_frame, 
                                  master_params_.world_frame, 
                                  tf_buffer_,
-                                 cloudOut);
+                                 candidate);
     }
     catch(const tf2::TransformException& ex)
     {
@@ -1150,9 +1158,11 @@ void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, 
                           << " error=" << ex.what());
       PublishPlannerStatus("CLOUD_TF_ERROR", "CLOUD_TF_ERROR",
           "cloud transform failed: " + cloud_frame + " -> " + master_params_.world_frame + "; " + ex.what(), true);
-      return;
+      return false;
     }
   }
+  cloudOut->swap(*candidate);
+  return true;
 }
 
 
@@ -1163,7 +1173,10 @@ void FARMaster::ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, 
  */
 void FARMaster::ScanCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr scan_pc) {
   if (master_params_.is_static_env || !is_odom_init_) return;
-  this->ProcessCloud(scan_pc, FARUtil::cur_scan_cloud_);
+  if (!ProcessCloud(scan_pc, FARUtil::cur_scan_cloud_)) {
+    FARUtil::cur_scan_cloud_->clear();
+    return;
+  }
   scan_handler_.UpdateRobotPosition(robot_pos_);
 }
 
@@ -1174,7 +1187,11 @@ void FARMaster::ScanCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr scan
  */
 void FARMaster::TerrainLocalCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr pc) {
   if (master_params_.is_static_env) return;
-  this->ProcessCloud(pc, local_terrain_ptr_);
+  if (!ProcessCloud(pc, local_terrain_ptr_)) {
+    FARUtil::local_terrain_free_->clear();
+    FARUtil::local_terrain_obs_->clear();
+    return;
+  }
   FARUtil::ExtractFreeAndObsCloud(local_terrain_ptr_, FARUtil::local_terrain_free_, FARUtil::local_terrain_obs_);
 }
 
@@ -1184,11 +1201,11 @@ void FARMaster::TerrainLocalCallBack(const sensor_msgs::msg::PointCloud2::Shared
  */
 void FARMaster::TerrainCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr pc) {
   if (!is_odom_init_ || time_reset_requested_) return;
+  if (!is_stop_update_ && !ProcessCloud(pc, temp_cloud_ptr_)) return;
   vehicle_height_updated_ = false;
   // update map grid robot center
   map_handler_.UpdateRobotPosition(FARUtil::robot_pos);
   if (!is_stop_update_) {
-    this->ProcessCloud(pc, temp_cloud_ptr_);
     FARUtil::CropBoxCloud(temp_cloud_ptr_, robot_pos_, Point3D(master_params_.terrain_range,
                                                                master_params_.terrain_range,
                                                                FARUtil::kTolerZ));
@@ -1227,10 +1244,10 @@ void FARMaster::TerrainCallBack(const sensor_msgs::msg::PointCloud2::SharedPtr p
   // extract dynamic obstacles
   FARUtil::cur_dyobs_cloud_->clear();
   if (!master_params_.is_static_env && !is_stop_update_) {
-    this->ExtractDynamicObsFromScan(FARUtil::cur_scan_cloud_, 
-                                    FARUtil::surround_obs_cloud_, 
-                                    FARUtil::surround_free_cloud_, 
-                                    FARUtil::cur_dyobs_cloud_);
+    if (!FARUtil::cur_scan_cloud_->empty()) {
+      ExtractDynamicObsFromScan(FARUtil::cur_scan_cloud_, FARUtil::surround_obs_cloud_,
+                                FARUtil::surround_free_cloud_, FARUtil::cur_dyobs_cloud_);
+    }
     if (int(FARUtil::cur_dyobs_cloud_->size()) > FARUtil::kDyObsThred) {
       if (FARUtil::IsDebug) RCLCPP_WARN(nh_->get_logger(), "FARMaster: dynamic obstacle detected, size: %ld", FARUtil::cur_dyobs_cloud_->size());
       FARUtil::InflateCloud(FARUtil::cur_dyobs_cloud_, master_params_.voxel_dim, 1, true);
@@ -1354,6 +1371,22 @@ void FARMaster::SetGoal(const geometry_msgs::msg::PointStamped& route_goal) {
   planner_viz_.VizPoint3D(goal_p, "original_goal", VizColor::RED, 1.5);
 }
 
+// The active flag and the point must be delivered in the same DDS sample.
+// A heartbeat alone must never re-authorize a waypoint from the previous goal.
+void FARMaster::PublishRouteWaypoint(bool active) {
+  if (!route_waypoint_pub_) return;
+  visibility_graph_msg::msg::RouteWaypoint route;
+  route.active = active && has_committed_route_ && has_last_requested_goal_;
+  route.session_id = navigation_session_;
+  route.observed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  route.goal_stamp = last_requested_goal_.header.stamp;
+  route.goal_revision = goal_revision_;
+  route.waypoint_revision = waypoint_revision_;
+  if (route.active) route.waypoint = goal_waypoint_stamped_;
+  route_waypoint_pub_->publish(route);
+}
+
 /**
  * @brief Publish the planner motion-permission hint for the current route.
  * @param[in] active Whether the supplied operation or ownership evidence is currently active.
@@ -1361,7 +1394,10 @@ void FARMaster::SetGoal(const geometry_msgs::msg::PointStamped& route_goal) {
 void FARMaster::PublishNavigationActive(bool active) {
   // A pause invalidates the old handoff, not the task. Recovery must emit a
   // fresh route commit/status even if graph nodes and waypoint are unchanged.
-  if (!active) has_committed_route_ = false;
+  if (!active) {
+    has_committed_route_ = false;
+    PublishRouteWaypoint(false);
+  }
   if (navigation_heartbeat_pub_) {
     std_msgs::msg::String heartbeat;
     const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(

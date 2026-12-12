@@ -30,6 +30,7 @@
 #include "local_planner/narrow_passage.hpp"
 #include "local_planner/unicycle_follower.hpp"
 #include "local_planner/path_reference.hpp"
+#include "local_planner/navigation_input.hpp"
 #include <sensor_msgs/msg/imu.h>
 
 #include "tf2/transform_datatypes.hpp"
@@ -147,6 +148,10 @@ double stopInitTime = false;
 int pathPointID = 0;
 bool pathInit = false;
 bool navigationActive = false;
+bool requireFarRoute = false;
+bool requireTerrainStamp = false;
+double routeTimeoutSec = 1.0;
+local_planner::RouteInput farRoute;
 bool navFwd = true;
 double switchTime = 0;
 bool odomReceived = false;
@@ -357,7 +362,11 @@ void applyPath(const nav_msgs::msg::Path::ConstSharedPtr pathIn)
     const double norm = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;
     const int64_t sourceNs = rclcpp::Time(source.header.stamp).nanoseconds();
     const int64_t pathNs = rclcpp::Time(pathIn->header.stamp).nanoseconds();
+    const int64_t terrainNs = local_planner::stampNs(latestConstraint.terrain_stamp);
     if (source.header.frame_id != odomFrame || !odomReceived ||
+        (requireFarRoute && !farRoute.matches(latestConstraint.route)) ||
+        (requireTerrainStamp && (terrainNs > pathNs ||
+          !local_planner::measurementFresh(terrainNs, nowNs, pathTimeoutSec))) ||
         !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
         !std::isfinite(norm) || norm < 1.e-12 || sourceNs > pathNs ||
         !local_planner::measurementFresh(sourceNs,nowNs,pathTimeoutSec) ||
@@ -369,7 +378,8 @@ void applyPath(const nav_msgs::msg::Path::ConstSharedPtr pathIn)
     sourceX=p.x; sourceY=p.y; sourceZ=p.z;
     tf2::Quaternion rotation(q.x,q.y,q.z,q.w); rotation.normalize();
     tf2::Matrix3x3(rotation).getRPY(sourceRoll,sourcePitch,sourceYaw);
-    pathSourceStampNs=sourceNs;
+    // Neither a new path stamp nor fresh odometry renews the terrain observation.
+    pathSourceStampNs = requireTerrainStamp ? std::min(sourceNs, terrainNs) : sourceNs;
   } else if (!allowStaticPath) {
     path.poses.clear(); pathReceived=false; pathInit=false;
     vehicleSpeed=0; vehicleYawRate=0;
@@ -463,6 +473,7 @@ void applyPendingRoute() {
  */
 void constraintHandler(
     const visibility_graph_msg::msg::LocalPathConstraint::ConstSharedPtr message) {
+  if (requireFarRoute && !farRoute.matches(message->route)) return;
   if (constraintReceived && message->path_revision < latestConstraint.path_revision) return;
   pendingConstraint = message;
   applyPendingRoute();
@@ -481,7 +492,8 @@ void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr message) {
     applyPath(message);
     return;
   }
-  if (allowStaticPath && !enableNarrowPassageMode && !constraintReceived && !pendingConstraint) {
+  if (allowStaticPath && !requireFarRoute && !requireTerrainStamp &&
+      !enableNarrowPassageMode && !constraintReceived && !pendingConstraint) {
     applyPath(message);  // Legacy producers may not publish constraints.
     return;
   }
@@ -494,15 +506,18 @@ void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr message) {
  *   processing loop.
  * @param[in] active Whether the supplied operation or ownership evidence is currently active.
  */
-void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
+void setNavigationActive(bool active)
 {
-  navigationActive = active->data;
+  navigationActive = active;
   if (!navigationActive) {
     pendingPath.reset();
     pendingConstraint.reset();
     path.poses.clear();
     pathInit = false;
     pathReceived = false;
+    constraintReceived = false;
+    constraintValid = false;
+    activePathRevision = 0;
     constraintMatchesPath = false;
     vehicleSpeed = 0.0F;
     vehicleYawRate = 0.0F;
@@ -513,6 +528,15 @@ void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
     trackedCandidateDirection = 0;
     trackedCandidateNarrowMode = false;
   }
+}
+
+void routeHandler(const local_planner::Route::ConstSharedPtr msg)
+{
+  const auto now = local_planner::steadyNs();
+  const bool same = farRoute.matches(*msg);
+  if (!farRoute.update(*msg, now)) return;
+  if (!same) setNavigationActive(false);
+  setNavigationActive(farRoute.valid(now, routeTimeoutSec));
 }
 
 /**
@@ -627,6 +651,9 @@ int main(int argc, char** argv)
   nh->declare_parameter<double>("goalCloseDis", goalCloseDis);
   nh->declare_parameter<double>("odomTimeoutSec", odomTimeoutSec);
   nh->declare_parameter<double>("pathTimeoutSec", pathTimeoutSec);
+  requireFarRoute = nh->declare_parameter<bool>("requireFarRoute", false);
+  requireTerrainStamp = nh->declare_parameter<bool>("requireTerrainStamp", false);
+  routeTimeoutSec = nh->declare_parameter<double>("routeTimeoutSec", routeTimeoutSec);
   nh->declare_parameter<bool>("allowStaticPath", allowStaticPath);
   nh->declare_parameter<bool>("is_real_robot", is_real_robot);
   nh->declare_parameter<bool>("sendSportCommand", sendSportCommand);
@@ -678,6 +705,7 @@ int main(int argc, char** argv)
   nh->get_parameter("odomTimeoutSec", odomTimeoutSec);
   nh->get_parameter("pathTimeoutSec", pathTimeoutSec);
   nh->get_parameter("allowStaticPath", allowStaticPath);
+  if (requireFarRoute || requireTerrainStamp) allowStaticPath = false;
   nh->get_parameter("is_real_robot", is_real_robot);
   nh->get_parameter("sendSportCommand", sendSportCommand);
   nh->get_parameter("enableNarrowPassageMode", enableNarrowPassageMode);
@@ -710,8 +738,16 @@ int main(int argc, char** argv)
   auto subPathConstraint = nh->create_subscription<visibility_graph_msg::msg::LocalPathConstraint>(
       "/local_path_constraint", rclcpp::QoS(5).transient_local(), constraintHandler);
 
-  auto subNavigationActive = nh->create_subscription<std_msgs::msg::Bool>(
-      "/navigation_active", rclcpp::QoS(1).transient_local(), navigationActiveHandler);
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subNavigationActive;
+  rclcpp::Subscription<local_planner::Route>::SharedPtr subRoute;
+  if (requireFarRoute) {
+    subRoute = nh->create_subscription<local_planner::Route>(
+        "/far/route_waypoint", rclcpp::QoS(1).transient_local(), routeHandler);
+  } else {
+    subNavigationActive = nh->create_subscription<std_msgs::msg::Bool>(
+        "/navigation_active", rclcpp::QoS(1).transient_local(),
+        [](std_msgs::msg::Bool::ConstSharedPtr msg) { setNavigationActive(msg->data); });
+  }
 
   auto subJoystick = nh->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, joystickHandler);
 
@@ -881,6 +917,8 @@ int main(int argc, char** argv)
     }
     if (!rclcpp::ok()) break;
 
+    if (requireFarRoute && !farRoute.valid(local_planner::steadyNs(), routeTimeoutSec))
+      setNavigationActive(false);
     if (!navigationActive) {
       narrowMachine.reset();
       resetNarrowHeadingLock();

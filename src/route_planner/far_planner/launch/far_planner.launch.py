@@ -22,8 +22,8 @@ from launch_ros.parameter_descriptions import ParameterValue
 #   ParameterValue(LaunchConfiguration('sensor_offset_y'), value_type=float)}, PythonExpression(['"',
 #   get_package_share_directory('far_planner'), '/config/', LaunchConfiguration('config'),
 #   '.yaml"'])], remappings=[('/odom_world', '/state_estimation'), ('/terrain_cloud',
-#   '/terrain_map_ext'), ('/scan_cloud', '/terrain_map'), ('/terrain_local_cloud',
-#   '/registered_scan')]), Node(package='rviz2', executable='rviz2', name='far_rviz',
+#   '/terrain_map_ext'), ('/scan_cloud', '/registered_scan'), ('/terrain_local_cloud',
+#   '/terrain_map')]), Node(package='rviz2', executable='rviz2', name='far_rviz',
 #   ros_arguments=['--log-level', 'rmw_cyclonedds_cpp:=error'], arguments=['-d',
 #   PythonExpression(['"', get_package_share_directory('far_planner'), '/rviz/',
 #   LaunchConfiguration('config'), '.rviz"'])], respawn=False,
@@ -57,8 +57,8 @@ def generate_launch_description():
             remappings=[
                 ('/odom_world', '/state_estimation'),
                 ('/terrain_cloud', '/terrain_map_ext'),
-                ('/scan_cloud', '/terrain_map'),
-                ('/terrain_local_cloud', '/registered_scan')
+                ('/scan_cloud', '/registered_scan'),
+                ('/terrain_local_cloud', '/terrain_map')
             ]
         ),
         

@@ -12,6 +12,7 @@ from go2_navigation_bridge import NavigationBridge
 from navigation_goal import GoalTracker
 from navigation_gate import NavigationGate
 from navigation_recovery import PathRecovery
+from navigation_contract import PathEvidence
 
 
 ## @brief Group the continuation adapter regression cases and their isolated fixtures.
@@ -38,7 +39,7 @@ class ContinuationAdapterTests(unittest.TestCase):
              cancel_far_tick=lambda *a:None,cmd_pub=NS(publish=out.append),ready_pub=NS(publish=ready.append),
              typed_ready_pub=NS(publish=typed.append),typed_messages=typed,legacy_messages=ready,
              command_after_ns=10,goal_tf_valid=True,header_age=lambda msg:0.,header_valid=lambda msg:True,
-             far_cancel_pending=False,far_cancel_future=None)
+             path_evidence=None,far_cancel_pending=False,far_cancel_future=None)
         return n,out,ready
 
     ## @brief Run one fixed-time bridge tick and require typed/legacy authority envelopes to match.
@@ -51,6 +52,49 @@ class ContinuationAdapterTests(unittest.TestCase):
             typed=n.typed_messages[-1];legacy=json.loads(n.legacy_messages[-1].data)
             for key,value in legacy.items():
                 self.assertEqual(list(typed.command) if key=='command' else getattr(typed,key),value)
+
+    def test_path_requires_current_route_and_fresh_map_in_either_order(self):
+        for path_first in (True, False):
+            n, _, _ = self.node()
+            n.path_evidence = PathEvidence(.5, True, True)
+            n.path_after_ns = n.goals.stamp_ns
+            n.active_session = 'far'
+            n.check_path_pair = lambda: NavigationBridge.check_path_pair(n)
+            header = NS(frame_id='vehicle', stamp=NS(sec=100, nanosec=0))
+            point = NS(x=1., y=0., z=0.)
+            path = NS(header=header, poses=[NS(pose=NS(position=point))]*2)
+            route = NS(active=True, session_id='far', observed_ns=10, goal_revision=1,
+                       goal_stamp=NS(sec=0, nanosec=10), waypoint_revision=2,
+                       waypoint=NS(header=NS(stamp=header.stamp, frame_id='map'), point=point))
+            constraint = NS(header=header, source_pose=NS(header=header), path_revision=1,
+                            terrain_stamp=NS(sec=99, nanosec=800000000), route=route)
+            NavigationBridge.route_waypoint(n, route)
+            self.assertIsNone(n.gate.health['path'])
+            pair = [(NavigationBridge.path, path), (NavigationBridge.path_constraint, constraint)]
+            if not path_first:
+                pair.reverse()
+            with patch('go2_navigation_bridge.time.monotonic', return_value=100.):
+                pair[0][0](n, pair[0][1])
+                self.assertIsNone(n.gate.health['path'])
+                pair[1][0](n, pair[1][1])
+                self.assertAlmostEqual(n.gate.health['path'], 99.8)
+                for key, bad in [('session_id','old'), ('goal_revision',2), ('waypoint_revision',3),
+                                 ('goal_stamp',NS(sec=0,nanosec=9))]:
+                    constraint.route = NS(**{**vars(route),key:bad})
+                    NavigationBridge.path(n, path)
+                    NavigationBridge.path_constraint(n, constraint)
+                    self.assertIsNone(n.gate.health['path'])
+                constraint.route = route
+                constraint.terrain_stamp = NS(sec=98,nanosec=0)
+                NavigationBridge.path(n, path)
+                NavigationBridge.path_constraint(n, constraint)
+                self.assertIsNone(n.gate.health['path'])
+                constraint.terrain_stamp = header.stamp
+                NavigationBridge.route_waypoint(n, NS(active=False, observed_ns=12))
+                NavigationBridge.route_waypoint(n, route)
+                NavigationBridge.path(n, path)
+                NavigationBridge.path_constraint(n, constraint)
+                self.assertIsNone(n.gate.health['path'])
 
     ## @brief Verify pause revokes cached velocity and path.
     def test_pause_revokes_cached_velocity_and_path(self):

@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <atomic>
 #include <std_srvs/srv/trigger.hpp>
+#include <visibility_graph_msg/msg/route_waypoint.hpp>
 #include "vehicle_height_estimator.h"
 
 
@@ -85,6 +86,8 @@ private:
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr read_command_sub_, save_command_sub_;
 
     rclcpp::Publisher<geometry_msgs::msg::PointStamped>::SharedPtr goal_pub_;
+    rclcpp::Publisher<visibility_graph_msg::msg::RouteWaypoint>::SharedPtr route_waypoint_pub_;
+    void PublishRouteWaypoint(bool active);
     rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr planner_status_pub_;
     rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr boundary_pub_;
     rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr runtime_pub_;
@@ -285,7 +288,7 @@ private:
      * @param[in] cloudOut Cloud out geometry in the coordinate system of the other supplied
      *   geometry values.
      */
-    void ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, const PointCloudPtr cloudOut);
+    [[nodiscard]] bool ProcessCloud(const sensor_msgs::msg::PointCloud2::SharedPtr pc, const PointCloudPtr cloudOut);
 
     /**
      * @brief Replace the configured goal.

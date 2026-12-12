@@ -36,6 +36,7 @@
 
 #include "visibility_graph_msg/msg/local_path_constraint.hpp"
 #include "local_planner/path_reference.hpp"
+#include "local_planner/navigation_input.hpp"
 #include "local_planner/narrow_passage.hpp"
 
 #include "tf2/transform_datatypes.hpp"
@@ -176,6 +177,11 @@ bool newTerrainCloud = false;
 // FAR owns this state: a /way_point alone must never arm motion because it is
 // an internal, repeatedly published intermediate result.
 bool navigationActive = false;
+bool requireFarRoute = false;
+double routeTimeoutSec = 1.0;
+double terrainTimeoutSec = 0.5;
+local_planner::RouteInput farRoute;
+builtin_interfaces::msg::Time terrainStamp;
 bool hasOdometry = false;
 std::uint64_t localPathRevision = 0;
 bool hasGoal = false;
@@ -508,6 +514,17 @@ void laserCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr laser
 void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr terrainCloud2)
 {
   if (useTerrainAnalysis) {
+    // Drop the cache as well: a new waypoint cannot revive a rejected observation.
+    newTerrainCloud = false;
+    hasCachedPlannerInput = false;
+    lastTerrainInputPoints = 0;
+    const auto &header = terrainCloud2->header;
+    if (!local_planner::acceptTerrain(*terrainCloud2, local_planner::stampNs(terrainStamp),
+          nh->now().nanoseconds(), terrainTimeoutSec)) {
+      publishLocalStatus("WAITING_FOR_POINTCLOUD", "INVALID_TERRAIN",
+                         "expected a new, nonempty, recent terrain_map in map");
+      return;
+    }
     terrainCloud->clear();
     pcl::fromROSMsg(*terrainCloud2, *terrainCloud);
     lastTerrainInputPoints = terrainCloud->points.size();
@@ -517,6 +534,8 @@ void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr ter
     int terrainCloudSize = terrainCloud->points.size();
     for (int i = 0; i < terrainCloudSize; i++) {
       point = terrainCloud->points[i];
+      if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+          !std::isfinite(point.z) || !std::isfinite(point.intensity)) return;
 
       float pointX = point.x;
       float pointY = point.y;
@@ -535,6 +554,8 @@ void terrainCloudHandler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr ter
     terrainDwzFilter.setInputCloud(terrainCloudCrop);
     terrainDwzFilter.filter(*terrainCloudDwz);
 
+    // Zero obstacle hits on a measured flat floor are valid.
+    terrainStamp = header.stamp;
     newTerrainCloud = true;
     hasCachedPlannerInput = true;
     lastPlannerInputReceive = std::chrono::steady_clock::now();
@@ -596,11 +617,14 @@ void goalHandler(const geometry_msgs::msg::PointStamped::ConstSharedPtr goal)
  *   processing loop.
  * @param[in] active Whether the supplied operation or ownership evidence is currently active.
  */
-void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
+void setNavigationActive(bool active)
 {
   const bool wasNavigationActive = navigationActive;
-  navigationActive = active->data;
+  navigationActive = active;
   if (wasNavigationActive && !navigationActive) {
+    hasGoal = false;
+    waypointPendingImmediatePlan = false;
+    goalX = goalY = 0.0;
     activeCandidateValid = false;
     activeCandidateGroupID = -1;
     activeCandidateRotationID = -1;
@@ -609,6 +633,18 @@ void navigationActiveHandler(const std_msgs::msg::Bool::ConstSharedPtr active)
     activeCandidateScore = 0.0;
     pathSwitchReason = "NAVIGATION_RESET";
   }
+}
+
+void routeHandler(const local_planner::Route::ConstSharedPtr msg)
+{
+  const auto now = local_planner::steadyNs();
+  const bool same = farRoute.matches(*msg);
+  if (!farRoute.update(*msg, now)) return;
+  if (!same) setNavigationActive(false);
+  setNavigationActive(farRoute.valid(now, routeTimeoutSec));
+  if (!navigationActive) return;
+  goalHandler(std::make_shared<geometry_msgs::msg::PointStamped>(msg->waypoint));
+  waypointRevision = msg->waypoint_revision;
 }
 
 /**
@@ -1250,6 +1286,9 @@ int main(int argc, char** argv)
   nh->declare_parameter<double>("laserVoxelSize", laserVoxelSize);
   nh->declare_parameter<double>("terrainVoxelSize", terrainVoxelSize);
   nh->declare_parameter<bool>("useTerrainAnalysis", useTerrainAnalysis);
+  requireFarRoute = nh->declare_parameter<bool>("requireFarRoute", false);
+  routeTimeoutSec = nh->declare_parameter<double>("routeTimeoutSec", routeTimeoutSec);
+  terrainTimeoutSec = nh->declare_parameter<double>("terrainTimeoutSec", terrainTimeoutSec);
   nh->declare_parameter<bool>("checkObstacle", checkObstacle);
   nh->declare_parameter<bool>("checkRotObstacle", checkRotObstacle);
   nh->declare_parameter<double>("adjacentRange", adjacentRange);
@@ -1391,10 +1430,18 @@ int main(int argc, char** argv)
 
   auto subJoystick = nh->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, joystickHandler);
 
-  auto subGoal = nh->create_subscription<geometry_msgs::msg::PointStamped> ("/way_point", 5, goalHandler);
-
-  auto subNavigationActive = nh->create_subscription<std_msgs::msg::Bool>(
-      "/navigation_active", rclcpp::QoS(1).transient_local(), navigationActiveHandler);
+  rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr subGoal;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subNavigationActive;
+  rclcpp::Subscription<local_planner::Route>::SharedPtr subRoute;
+  if (requireFarRoute) {
+    subRoute = nh->create_subscription<local_planner::Route>(
+        "/far/route_waypoint", rclcpp::QoS(1).transient_local(), routeHandler);
+  } else {
+    subGoal = nh->create_subscription<geometry_msgs::msg::PointStamped>("/way_point", 5, goalHandler);
+    subNavigationActive = nh->create_subscription<std_msgs::msg::Bool>(
+        "/navigation_active", rclcpp::QoS(1).transient_local(),
+        [](std_msgs::msg::Bool::ConstSharedPtr msg) { setNavigationActive(msg->data); });
+  }
 
   auto subSpeed = nh->create_subscription<std_msgs::msg::Float32>("/speed", 5, speedHandler);
 
@@ -1491,6 +1538,8 @@ int main(int argc, char** argv)
 
     // Initial (0,0) launch parameters are configuration defaults, not a goal.
     // Do not turn point clouds into /path until FAR has accepted /goal_point.
+    if (requireFarRoute && !farRoute.valid(local_planner::steadyNs(), routeTimeoutSec))
+      setNavigationActive(false);
     if (!navigationActive) {
       publishLocalStatus("NAVIGATION_INACTIVE", "NAVIGATION_INACTIVE", "waiting for FAR /navigation_active=true");
       sleep_rate();
@@ -1498,15 +1547,20 @@ int main(int argc, char** argv)
     }
     const auto plannerNow = std::chrono::steady_clock::now();
     const bool cachedInputFresh = hasCachedPlannerInput &&
-        std::chrono::duration<double>(plannerNow - lastPlannerInputReceive).count() <= 0.5;
+        std::chrono::duration<double>(plannerNow - lastPlannerInputReceive).count() <= terrainTimeoutSec &&
+        (!useTerrainAnalysis || local_planner::measurementFresh(
+            local_planner::stampNs(terrainStamp), nh->now().nanoseconds(), terrainTimeoutSec));
     const bool immediateWaypointPlan = waypointPendingImmediatePlan && hasOdometry && cachedInputFresh;
     if (!hasGoal) {
-      publishLocalStatus("WAITING_FOR_GOAL", "WAITING_FOR_GOAL", "navigation is active but no FAR waypoint has been received");
-    } else if (waypointPendingImmediatePlan && !immediateWaypointPlan) {
+      publishLocalStatus("WAITING_FOR_GOAL", "WAITING_FOR_GOAL", "no current waypoint");
+      sleep_rate();
+      continue;
+    }
+    if (!hasOdometry || !cachedInputFresh) {
       publishLocalStatus("WAITING_FOR_FRESH_INPUT_AFTER_WAYPOINT", "WAITING_FOR_FRESH_INPUT_AFTER_WAYPOINT",
-          "new FAR waypoint is waiting for fresh cached odometry/perception");
-    } else if (!(newLaserCloud || newTerrainCloud)) {
-      if (!cachedInputFresh) publishLocalStatus("WAITING_FOR_POINTCLOUD", "WAITING_FOR_POINTCLOUD", "waiting for the next planner input cloud");
+          "waiting for odometry and a current observation");
+      sleep_rate();
+      continue;
     }
 
     if (newLaserCloud || newTerrainCloud || immediateWaypointPlan) {
@@ -2016,6 +2070,8 @@ int main(int argc, char** argv)
           visibility_graph_msg::msg::LocalPathConstraint constraint;
           constraint.header = path.header;
           constraint.source_pose = pathSourcePose;
+          constraint.terrain_stamp = terrainStamp;
+          constraint.route = farRoute.current();
           constraint.path_revision = ++localPathRevision;
           constraint.requires_alignment = selectedRequiresAlignment;
           constraint.lateral_clearance = selectedClearance;
@@ -2157,6 +2213,8 @@ int main(int argc, char** argv)
         visibility_graph_msg::msg::LocalPathConstraint constraint;
         constraint.header = path.header;
         constraint.source_pose = pathSourcePose;
+        constraint.terrain_stamp = terrainStamp;
+        constraint.route = farRoute.current();
         constraint.path_revision = ++localPathRevision;
         constraint.requires_alignment = false;
         constraint.candidate_group_id = -1;
