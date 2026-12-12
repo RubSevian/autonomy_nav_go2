@@ -5,6 +5,13 @@
 > запуска текущего физического комплекса. Отдельный управляющий NAV рядом с
 > полной миссией не запускать.
 
+## Навигация в go2_rars01_v3
+
+[Проверка навигации по записям LiDAR и IMU](docs/navigation_v3/README.md)
+содержит схему топиков, изменения по замечаниям аудита, условия воспроизведения
+и ограничения эксперимента. В v3 изменились сообщения ROS. Для испытаний нужна
+согласованная сборка интерфейсов, FAR, локального планировщика и моста.
+
 The repository contains the full autonomy stack for the [Unitree Go2 platform](https://shop.unitree.com/products/unitree-go2). The system provides a navigation capability of taking a goal point and navigating Go2 autonomously to the goal point while building a map along the way. Alternatively, the system allows users to use a joystick controller to guide the navigation while the system itself is in charge of collision avoidance. The system uses only built-in sensors on Go2 - the L1 lidar and the IMU in the lidar. The system contains a SLAM module, a route planner, and a based autonomy system, where the base autonomy system further includes fundamental navigation modules for terrain traversability analysts, collision avoidance, and waypoint following. Users can run the system on the onboard computer or an external computer connected to Go2 via an Ethernet cable. Please make sure to use the **Go2 EDU version** which has SDK support.
 
 <p align="center">

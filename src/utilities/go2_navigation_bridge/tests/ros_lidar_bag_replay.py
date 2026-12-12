@@ -172,9 +172,11 @@ def replay(node, processes, args, data):
     timeout = profile['nodes']['pathFollower']['pathTimeoutSec']
     evidence = PathEvidence(timeout, True, True)
     last_session = ''
+    previous_motion_route = None
+    pair_checks, stops = Counter(), Counter()
 
     def observe(topic, msg):
-        nonlocal fault_start, last_session
+        nonlocal fault_start, last_session, previous_motion_route
         now = time.monotonic_ns()
         fault_age = (now - fault_start)/NS if fault_start else -1.
         counts[topic] += 1
@@ -240,6 +242,14 @@ def replay(node, processes, args, data):
             commands.append((ns(msg.header.stamp), v[:2]))
             if len(speeds) > 1 and not speeds[-1] and speeds[-2]:
                 counts['xy_stops'] += 1
+                if evidence.route is None:
+                    stops['inactive'] += 1
+                elif evidence.route != previous_motion_route:
+                    stops['new_planar_route'] += 1
+                else:
+                    stops['same_route'] += 1
+            if speeds[-1]:
+                previous_motion_route = evidence.route
             if any(v):
                 counts['nonzero'] += 1
                 if relay is not None and not fault_start:
@@ -253,9 +263,18 @@ def replay(node, processes, args, data):
                 if cancel_ns and time.monotonic_ns() > cancel_ns + 500_000_000:
                     counts['late_after_cancel'] += 1
         if topic in ('/path', '/local_path_constraint'):
+            pending = evidence.constraint
             age = evidence.consume(time.time_ns(), goal_stamp, goal_stamp, last_session)
             if age is not None and math.isfinite(age):
                 counts['valid_path_evidence'] += 1
+                pair_checks['accepted'] += 1
+            elif age is not None:
+                if evidence.route is None:
+                    pair_checks['inactive'] += 1
+                elif evidence.key(pending.route) != evidence.route:
+                    pair_checks['different_current_route'] += 1
+                else:
+                    pair_checks['invalid_time_or_metadata'] += 1
 
     types = {'/state_estimation': Odometry, '/registered_scan': PointCloud2,
              '/terrain_map': PointCloud2, '/terrain_map_ext': PointCloud2,
@@ -303,8 +322,10 @@ def replay(node, processes, args, data):
     spin_until(time.monotonic_ns()+300_000_000)
     check_nodes()
     pairs = paths.intersection(constraints)
+    pair_checks['not_paired_in_stream'] = len(pairs) - sum(pair_checks.values())
     wrong = sum(r not in route_ids or r[-1] != goal_stamp for r in constraints.values())
     result = dict(legacy_inputs=args.legacy_inputs, stale_terrain=args.stale_terrain,
+                  pair_checks=pair_checks, xy_stops_by_observed_route=stops,
                   command_steps=command_steps(commands, profile['local']['max_accel_mps2']),
                   bag=str(args.bag), duration_s=records[-1][0]/NS, distinct_routes=len(route_ids),
                   distinct_xy=len({p[:2] for p in waypoints}), distinct_xyz=len(set(waypoints)),
