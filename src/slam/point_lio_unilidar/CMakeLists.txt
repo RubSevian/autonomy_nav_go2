@@ -123,6 +123,11 @@ install(
 
 if(BUILD_TESTING)
   enable_testing()
+  add_executable(plane_fit_test tests/plane_fit_test.cpp)
+  target_include_directories(plane_fit_test PRIVATE include)
+  target_link_libraries(plane_fit_test Eigen3::Eigen)
+  target_compile_options(plane_fit_test PRIVATE -UNDEBUG)
+  add_test(NAME plane_fit_test COMMAND plane_fit_test)
   add_executable(stage_timing_test tests/stage_timing_test.cpp)
   target_include_directories(stage_timing_test PRIVATE src)
   target_compile_options(stage_timing_test PRIVATE -UNDEBUG)
