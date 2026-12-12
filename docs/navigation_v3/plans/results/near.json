@@ -1,0 +1,113 @@
+{
+  "legacy_inputs": false,
+  "stale_terrain": false,
+  "pair_checks": {
+    "accepted": 284,
+    "not_paired_in_stream": 37
+  },
+  "xy_stops_by_observed_route": {
+    "inactive": 1
+  },
+  "corrections": {
+    "NOT_EVALUATED": 1,
+    "ORIGINAL_CONNECTION_FREE": 83
+  },
+  "holds": {
+    "CORRECTION_UNSTABLE/ORIGINAL_CONNECTION_FREE": 1
+  },
+  "max_adjustment_m": 0.0,
+  "xy_pauses_before_cancel": {
+    "count": 0,
+    "total_s": 0,
+    "max_s": 0.0,
+    "clipped_at_cancel": false
+  },
+  "follower": {
+    "plans_accepted": 321,
+    "plans_rejected": 0,
+    "plans_stopped": 0,
+    "last_rejection": "NONE"
+  },
+  "atomic_observer": {
+    "accepted": 321
+  },
+  "plan_mismatches": 0,
+  "command_steps": {
+    "pairs": 818,
+    "threshold_mps2": 0.21000000000000002,
+    "scalar_p95_mps2": 0.20001808334664042,
+    "vector_p95_mps2": 0.25559159547272486,
+    "direction_only_exceedances": 72
+  },
+  "bag": ".local/state/imu_check_20261113_164903/bag/bag_0.db3",
+  "duration_s": 23.999649166,
+  "distinct_routes": 1,
+  "distinct_xy": 1,
+  "distinct_xyz": 82,
+  "goal_xy": [
+    0.5,
+    0.0
+  ],
+  "peak_xy_mps": 0.3500000153068558,
+  "counts": {
+    "/offline_replay/follower": 1906,
+    "/far/route_waypoint": 137,
+    "/path_follower/status": 133,
+    "/local_planner/status": 121,
+    "/far/planner_status": 97,
+    "/utlidar/transformed_raw_imu": 5955,
+    "/utlidar/transformed_cloud": 354,
+    "/state_estimation": 347,
+    "/registered_scan": 346,
+    "/registered_scan:nonempty": 346,
+    "/terrain_map_ext": 346,
+    "/terrain_map_ext:nonempty": 346,
+    "/terrain_map": 346,
+    "/terrain_map:nonempty": 346,
+    "CORRECTION_UNSTABLE": 1,
+    "active": 83,
+    "/local_plan": 321,
+    "/path": 321,
+    "motion_paths": 321,
+    "/local_path_constraint": 321,
+    "valid_path_evidence": 284,
+    "nonzero": 824,
+    "revocations": 12,
+    "xy_stops": 1,
+    "samples_after_cancel": 180
+  },
+  "statuses": {
+    "/path_follower/status/NAVIGATION_INACTIVE": 53,
+    "/local_planner/status/NAVIGATION_INACTIVE": 48,
+    "/far/planner_status/STARTUP": 1,
+    "/far/planner_status/WAITING_FOR_ODOM": 2,
+    "/far/planner_status/WAITING_FOR_TERRAIN": 1,
+    "/far/planner_status/TERRAIN_READY": 1,
+    "/far/planner_status/VGRAPH_READY": 5,
+    "/far/planner_status/GOAL_ACCEPTED": 1,
+    "/far/planner_status/GOAL_HOLD": 1,
+    "/far/planner_status/WAYPOINT_PUBLISHED": 82,
+    "/local_planner/status/PATH_PUBLISHED": 73,
+    "/path_follower/status/TRACKING": 80,
+    "/far/planner_status/NAVIGATION_CANCELLED": 3
+  },
+  "max_free": 882,
+  "max_obstacle": 373,
+  "positive_free_samples": 92,
+  "far_samples": 97,
+  "paired_paths": 321,
+  "wrong_route": 0,
+  "paths_during_fault": 0,
+  "nonzero_during_fault": 0,
+  "late_after_cancel": 0,
+  "before_goal": 0,
+  "max_terrain_age_s": 0.266390159,
+  "odom_difference": {
+    "pairs": 346,
+    "median_m": 0.05262969575078144,
+    "max_m": 0.09004859551959954,
+    "post_5s_pairs": 271,
+    "post_5s_xy_median_m": 0.009277021267289222,
+    "post_5s_xy_max_m": 0.031470190748719026
+  }
+}

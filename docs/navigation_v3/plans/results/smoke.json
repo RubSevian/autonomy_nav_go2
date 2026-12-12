@@ -1,0 +1,102 @@
+{
+  "cases": [
+    {
+      "case": "valid",
+      "samples": 8,
+      "nonzero": 8,
+      "bridge_path": true
+    },
+    {
+      "case": "wrong_route",
+      "samples": 16,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 8,
+      "nonzero": 8,
+      "bridge_path": true
+    },
+    {
+      "case": "stale_map",
+      "samples": 17,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 8,
+      "nonzero": 8,
+      "bridge_path": true
+    },
+    {
+      "case": "different_headers",
+      "samples": 17,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 9,
+      "nonzero": 9,
+      "bridge_path": true
+    },
+    {
+      "case": "old_revision",
+      "samples": 18,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 9,
+      "nonzero": 9,
+      "bridge_path": true
+    },
+    {
+      "case": "expired_route",
+      "samples": 16,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 9,
+      "nonzero": 9,
+      "bridge_path": true
+    },
+    {
+      "case": "stop",
+      "samples": 16,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "valid",
+      "samples": 9,
+      "nonzero": 9,
+      "bridge_path": true
+    },
+    {
+      "case": "revoked",
+      "samples": 18,
+      "nonzero": 0,
+      "bridge_path": false
+    },
+    {
+      "case": "new_route",
+      "samples": 8,
+      "nonzero": 8,
+      "bridge_path": true
+    }
+  ],
+  "bridge": {
+    "accepted": 48,
+    "route_inactive_or_changed": 18,
+    "stale_input": 6,
+    "invalid_header": 6,
+    "old_revision": 6,
+    "stop": 6
+  }
+}
