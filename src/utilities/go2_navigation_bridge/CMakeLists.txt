@@ -12,7 +12,7 @@ install(TARGETS imu_input_diagnostics DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/status_capture.py DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/temperature_capture.py DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/input_timing.py DESTINATION lib/${PROJECT_NAME})
-install(FILES scripts/graph_snapshot.py scripts/localization_ingest.py DESTINATION lib/${PROJECT_NAME})
+install(FILES scripts/room_route.py scripts/graph_snapshot.py scripts/localization_ingest.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/go2_navigation_bridge.py scripts/nav_sensor_audit.py scripts/nav_manual_request.py scripts/nav_goal.py scripts/nav_status.py scripts/ros_shutdown.py
   scripts/nav_drift.py scripts/nav_drift_analyze.py scripts/nav_motion_analyze.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/nav_progress_evidence.py DESTINATION lib/${PROJECT_NAME})

@@ -84,6 +84,9 @@ class RosStartupTest(unittest.TestCase):
                 self.assertEqual(node.typed_ready_pub.topic_name, '/go2/mission/readiness_typed')
                 if node.local_route or node.far_route:
                     topics = {sub.topic_name for sub in node.subscriptions}
+                    if parameters.get('room_navigation'):
+                        self.assertIn('/go2/room/goal', topics)
+                        self.assertNotIn('/goal_point', topics)
                     self.assertIn('/local_plan', topics)
                     self.assertNotIn('/path', topics)
                     self.assertNotIn('/local_path_constraint', topics)
@@ -102,6 +105,9 @@ class RosStartupTest(unittest.TestCase):
                 rclpy.try_shutdown()
 
     ## @brief Verify actual constructor accepts every launch stage.
+    def test_room_subscribes_only_to_validated_requests(self):
+        self.construct(dict(self.parameters('far'), room_navigation=True))
+
     def test_actual_constructor_accepts_every_launch_stage(self):
         for stage in ('command_test', 'localization', 'local', 'far'):
             with self.subTest(stage=stage):

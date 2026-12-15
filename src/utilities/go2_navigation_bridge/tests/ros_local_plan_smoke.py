@@ -3,7 +3,9 @@
 The bridge timer is disabled. A synthetic goal/session replaces localization
 and heartbeat admission. This tests plan transport, not mission readiness.
 """
+import argparse
 import copy
+from unittest.mock import patch
 import json
 import os
 from pathlib import Path
@@ -16,7 +18,8 @@ from types import SimpleNamespace
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import QoSProfile, DurabilityPolicy
-from geometry_msgs.msg import PoseStamped, TwistStamped
+from geometry_msgs.msg import PointStamped, PoseStamped, TwistStamped
+from std_msgs.msg import String
 from nav_msgs.msg import Odometry
 from visibility_graph_msg.msg import LocalPlan, RouteWaypoint
 import yaml
@@ -44,6 +47,9 @@ def exercise(node, bridge, process):
         if process.poll() is not None:
             raise RuntimeError('Follower exited')
 
+    far_goals = []
+    if bridge.room:
+        node.create_subscription(PointStamped, '/go2/room/far_goal', far_goals.append, 1)
     spin(2.)
     if pub.get_subscription_count() != 2 or routes.get_subscription_count() != 2:
         raise RuntimeError('Expected exactly the follower and bridge on both inputs')
@@ -52,13 +58,33 @@ def exercise(node, bridge, process):
         if node.count_publishers(topic):
             raise RuntimeError('Unexpected publisher on ' + topic)
     goal = node.get_clock().now()
-    bridge.goals.accept((1., 0., 0.), 'map', goal.nanoseconds, time.monotonic())
+    if bridge.room:
+        # Exercise admission and both stamped outputs. Only the input
+        # localization and stopped-R3 evidence are synthetic.
+        bridge.room.epoch = 'fixture'
+        bridge.goal_tf_valid = True
+        bridge.stopped_observed = time.monotonic()
+        request = dict(id='test-000000000001', session=bridge.session, epoch='old',
+                       at=time.monotonic(), revision=0, pose=[.5, 0., 0., .3])
+        with patch.object(bridge.gate, 'localization_ready', return_value=True):
+            bridge.room.receive(String(data=json.dumps(request)))
+            assert bridge.goals.revision == 0
+            request['epoch'] = 'fixture'
+            bridge.room.receive(String(data=json.dumps(request)))
+            bridge.room.receive(String(data=json.dumps(request)))
+        spin(.2)
+        assert len(far_goals) == 1 and bridge.goals.revision == 1, (far_goals, bridge.goals.revision)
+        assert far_goals[0].point.x == .5 and far_goals[0].header.frame_id == 'map'
+        goal = rclpy.time.Time.from_msg(far_goals[0].header.stamp)
+        assert goal.nanoseconds == bridge.goals.stamp_ns
+    else:
+        bridge.goals.accept((1., 0., 0.), 'map', goal.nanoseconds, time.monotonic())
     bridge.active_session = 'test'
     route = RouteWaypoint(active=True, session_id='test', goal_stamp=goal.to_msg(),
                           goal_revision=1, waypoint_revision=1)
     route.waypoint.header.frame_id = 'map'
     route.waypoint.header.stamp = goal.to_msg()
-    route.waypoint.point.x = 1.
+    route.waypoint.point.x = .5 if bridge.room else 1.
     cases = []
     revision = 0
 
@@ -109,6 +135,8 @@ def exercise(node, bridge, process):
         accepted = bridge.gate.health.get('path') is not None
         if not samples or bool(moving) != expected_motion or accepted != expected_motion:
             raise RuntimeError(f'{case}: samples={samples}, bridge={bridge.path_evidence.results}')
+        if bridge.room and expected_motion:
+            assert any(.01 < row[2] <= .45001 for row in samples), samples
         cases.append(dict(case=case, samples=len(samples), nonzero=moving, bridge_path=accepted))
 
     try:
@@ -126,17 +154,26 @@ def exercise(node, bridge, process):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--room', action='store_true')
+    room = parser.parse_args().room
     isolate_ros()
     with tempfile.TemporaryDirectory(prefix='plan-smoke-') as name:
         tmp = Path(name)
         os.environ['ROS_LOG_DIR'] = name
         action = next(a for a in launch_actions(tmp) if a['executable'] == 'go2_navigation_bridge.py')
+        if room:
+            action['parameters'][0]['room_navigation'] = True
         config = tmp / 'bridge.yaml'
         config.write_text(yaml.safe_dump({'go2_navigation_bridge': {'ros__parameters': action['parameters'][0]}}))
         args = ['--ros-args', '--params-file', str(config)]
         for source, target in action['remappings']:
             args.extend(['-r', source + ':=' + target])
         specs = dict(specifications(tmp, SimpleNamespace(stale_terrain=False, legacy_inputs=False)))
+        if room:
+            binary = Path(__file__).resolve().parents[6]/'build_nav_stack/local_planner/pathFollower'
+            specs['pathFollower'][0] = str(binary)
+            specs['pathFollower'].extend(['-p','roomHeading:=true'])
         rclpy.init(args=args)
         node = rclpy.create_node('plan_transport_test')
         bridge = process = None

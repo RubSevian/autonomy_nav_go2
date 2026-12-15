@@ -28,6 +28,27 @@ with tempfile.NamedTemporaryFile(suffix='.yaml') as f:
     # @return `c`.
     def context(stage,path=f.name):
         c=LaunchContext();c.launch_configurations.update(stage=stage,observe_only='false',calibration_path=path,sensor_offset_x='0.3',sensor_offset_y='0.0',profile_path=str(p.parents[1]/'config/real_navigation.yaml'));return c
+    room = context('far')
+    room.launch_configurations['room_navigation'] = 'true'
+    captured.clear()
+    m._stack(room)
+    by_exec = {item['executable']: item for item in captured}
+    assert not {'graph_decoder','nav_drift.py','imu_input_diagnostics'}.intersection(by_exec)
+    assert by_exec['pathFollower']['parameters'][0]['roomHeading']
+    assert ('/goal_point','/go2/room/far_goal') in by_exec['far_planner']['remappings']
+    assert ('/go2/mission/readiness_typed','/go2/room/readiness_typed') in by_exec['go2_navigation_bridge.py']['remappings']
+    assert sum(item['executable']=='pointlio_mapping' for item in captured) == 1
+    assert len({item['arguments'][3] for item in captured if item['executable']=='static_transform_publisher'}) == 3
+
+    mapping = context('localization')
+    mapping.launch_configurations.update(room_mapping='true', observe_only='true')
+    captured.clear()
+    m._stack(mapping)
+    mapping.launch_configurations['rviz'] = 'false'
+    assert {item['executable'] for item in captured if 'condition' not in item or item['condition'].evaluate(mapping)} == {
+        'transform_everything','pointlio_mapping','static_transform_publisher','go2_navigation_bridge.py'}
+    observer = next(item for item in captured if item['executable']=='go2_navigation_bridge.py')
+    assert ('/go2/mission/readiness_typed','/diagnostics/manual_nav/readiness_typed') in observer['remappings']
     for stage in ('command_test','localization','local','far'):
         captured.clear();actions=m._stack(context(stage));assert actions
         bridge_parameters=next(x for x in captured if x['executable']=='go2_navigation_bridge.py')['parameters'][0]

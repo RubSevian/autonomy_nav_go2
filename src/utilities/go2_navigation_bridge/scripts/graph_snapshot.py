@@ -13,7 +13,8 @@ class GraphSnapshot:
     # @param period Configured refresh interval in seconds.
     # @param clock Clock callable returning the comparison time used by this component.
     # @details Invokes `self.thread.start` on the owned/configured resources.
-    def __init__(self, query, period, clock=time.monotonic):
+    def __init__(self, query, period, clock=time.monotonic, extra_topics=()):
+        self.topics = TOPICS + extra_topics
         self.query, self.period, self.clock = query, period, clock
         self.snapshot = (None, {})
         self.stop = threading.Event()
@@ -26,7 +27,7 @@ class GraphSnapshot:
         while not self.stop.is_set():
             started = self.clock()
             try:
-                values = {topic: tuple(self.query(topic)) for topic in TOPICS}
+                values = {topic: tuple(self.query(topic)) for topic in self.topics}
             except Exception:
                 values = {}
             # Start time charges all query latency against freshness.

@@ -216,6 +216,39 @@ class ContinuationAdapterTests(unittest.TestCase):
         self.assertTrue(n.goals.path_waiting)
         self.assertEqual(out[-1].twist.linear.x,0.)
 
+    def test_room_duplicate_tf_revokes_goal_and_epoch(self):
+        from room_route import RoomRoute
+        n, out, _ = self.node()
+        n.room = RoomRoute.__new__(RoomRoute)
+        n.room.node, n.room.source = n, None
+        n.room.epoch, n.room.yaw = '', None
+        default_graph = n.graph_snapshot.get
+        owners = {'/tf':['laserMapping'], '/registered_scan':['laserMapping'],
+                  '/state_estimation':['laserMapping'], '/go2/locomotion_status':['go2_r3_commissioning'],
+                  '/tf_static':['nav_map_camera_init','nav_aft_sensor','nav_sensor_vehicle']}
+        def get(topic):
+            if topic in owners:
+                return [NS(node_name=name, endpoint_gid=name.encode()) for name in owners[topic]]
+            return default_graph(topic)
+        n.graph_snapshot.get = get
+        n.gate.goal_received = False
+        n.room.update(True, n.graph_snapshot)
+        previous = n.room.epoch
+        self.assertTrue(previous)
+        n.gate.goal()
+        owners['/tf'].append('duplicate')
+        self.tick(n)
+        self.assertEqual(n.goals.state, 'LOCALIZATION_LOST')
+        self.assertFalse(n.gate.goal_received)
+        self.assertFalse(n.room.epoch)
+        self.assertEqual(out[-1].twist.linear.x, 0.)
+        self.assertFalse(n.typed_messages[-1].navigation_ready)
+        owners['/tf'].pop()
+        self.tick(n)
+        self.assertTrue(n.room.epoch)
+        self.assertNotEqual(n.room.epoch, previous)
+        self.assertFalse(n.gate.goal_received)
+
     ## @brief Verify new goal is rejected while old cancel is pending.
     def test_new_goal_is_rejected_while_old_cancel_is_pending(self):
         n,_,_=self.node();n.far_cancel_pending=True

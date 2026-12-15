@@ -24,6 +24,7 @@
 #include <std_msgs/msg/bool.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include "visibility_graph_msg/msg/local_path_constraint.hpp"
@@ -788,6 +789,24 @@ int main(int argc, char** argv)
   }
 
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subNavigationActive;
+  // Optional heading belongs to one exact FAR goal, never to the next route.
+  const bool roomHeading = nh->declare_parameter<bool>("roomHeading", false);
+  using GoalPose = geometry_msgs::msg::PoseStamped;
+  GoalPose::ConstSharedPtr roomPose;
+  rclcpp::Subscription<GoalPose>::SharedPtr subHeading;
+  if (roomHeading) {
+    if (!requireFarRoute || !useLocalPlan || followerMotionModel != "holonomic") {
+      RCLCPP_ERROR(nh->get_logger(), "Room heading requires holonomic FAR local plans");
+      return 1;
+    }
+    subHeading = nh->create_subscription<GoalPose>("/go2/room/heading", 1,
+      [&](GoalPose::ConstSharedPtr msg) {
+        const auto &q = msg->pose.orientation;
+        if (msg->header.frame_id == "map" && std::isfinite(msg->pose.position.x) &&
+            std::isfinite(msg->pose.position.y) && std::abs(q.z*q.z + q.w*q.w - 1.) < 1e-5 &&
+            q.x == 0. && q.y == 0.) roomPose = msg;
+      });
+  }
   rclcpp::Subscription<local_planner::Route>::SharedPtr subRoute;
   if (requireFarRoute) {
     subRoute = nh->create_subscription<local_planner::Route>(
@@ -1030,6 +1049,15 @@ int main(int argc, char** argv)
       continue;
     }
 
+    if (roomHeading && (!roomPose || manualMode || !autonomyMode ||
+        local_planner::stampNs(roomPose->header.stamp) !=
+        local_planner::stampNs(latestConstraint.route.goal_stamp))) {
+      vehicleSpeed = vehicleYawRate = 0.0;
+      publishStop();
+      sleep_rate();
+      continue;
+    }
+
     if (pathInit) {
       if (!enableNarrowPassageMode) publishPathFollowerStatus("TRACKING", odomFresh, pathFresh);
       const bool narrowRequired = enableNarrowPassageMode && latestConstraint.requires_alignment;
@@ -1113,6 +1141,20 @@ int main(int argc, char** argv)
       float joySpeed3 = joySpeed2;
       if (odomTime < slowInitTime + slowTime1 && slowInitTime > 0) joySpeed3 *= slowRate1;
       else if (odomTime < slowInitTime + slowTime1 + slowTime2 && slowInitTime > 0) joySpeed3 *= slowRate2;
+
+      // Preserve the planner's XY direction and stop gates. Align during
+      // approach only, never on a revoked/singleton path or after arrival.
+      if (roomHeading && !narrowRequired && dis > stopDisThre) {
+        const auto &p = roomPose->pose.position;
+        const double range = std::hypot(p.x - vehicleX, p.y - vehicleY);
+        if (range < 1.0 && range > stopDisThre) {
+          const auto &q = roomPose->pose.orientation;
+          const double error = std::remainder(2.*std::atan2(q.z,q.w) - vehicleYaw, 2.*PI);
+          const double bound = std::min(0.45, maxYawRate * PI / 180.);
+          vehicleYawRate = std::clamp(yawRateGain * error, -bound, bound);
+          if (std::abs(error) > 0.20) joySpeed3 = std::clamp(joySpeed3, -0.08F, 0.08F);
+        }
+      }
 
       const float targetSpeed =
         ((fabs(dirDiff) < dirDiffThre ||

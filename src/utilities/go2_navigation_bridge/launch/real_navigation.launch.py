@@ -56,6 +56,21 @@ def _stack(context):
     bridge_remaps = [('/cmd_vel', '/diagnostics/manual_nav/cmd_vel'),
                      ('/go2/mission/readiness', '/diagnostics/manual_nav/readiness'),
                      ('/go2/mission/readiness_typed', '/diagnostics/manual_nav/readiness_typed')] if observe_only else []
+    room = context.launch_configurations.get('room_navigation', 'false')
+    if room not in ('true','false') or (room == 'true' and (stage != 'far' or observe_only)):
+        raise ValueError('room_navigation requires active FAR')
+    room = room == 'true'
+    mapping = context.launch_configurations.get('room_mapping', 'false')
+    if mapping not in ('true','false') or (mapping == 'true' and (stage != 'localization' or not observe_only)):
+        raise ValueError('room_mapping requires passive localization')
+    mapping = mapping == 'true'
+    far_remaps = []
+    if room:
+        bridge_params['room_navigation'] = True
+        bridge_remaps += [('/go2/mission/readiness_typed','/go2/room/readiness_typed'),
+                          ('/go2/mission/readiness','/go2/room/readiness')]
+        far_remaps = [('/goal_point','/go2/room/far_goal')]
+        parameters['pathFollower']['roomHeading'] = True
     actions = []
     if stage == 'command_test':
         return [Node(package='go2_navigation_bridge', executable='go2_navigation_bridge.py',
@@ -70,7 +85,7 @@ def _stack(context):
     # Direct nodes intentionally avoid hidden overrides in legacy XML/YAML files.
     actions.append(Node(package='transform_sensors', executable='transform_everything', name='transform_everything',
                         parameters=[dict(sensors, calibration_path=str(calibration), use_sim_time=False)], output='screen'))
-    if sensors.get('input_diagnostics_enabled', False):
+    if not (room or mapping) and sensors.get('input_diagnostics_enabled', False):
         actions.append(Node(package='go2_navigation_bridge', executable='imu_input_diagnostics',
                             name='imu_input_diagnostics', parameters=[{
                                 key: sensors[key] for key in ('raw_imu_topic', 'imu_subscription_depth',
@@ -109,10 +124,11 @@ def _stack(context):
         if stage == 'far':
             # Only TerrainAnalysis encodes height above local ground in intensity.
             actions.append(Node(package='far_planner', executable='far_planner', name='far_planner', parameters=[parameters['far_planner']],
-                                remappings=[('/odom_world','/state_estimation'),('/terrain_cloud','/terrain_map_ext'),
+                                remappings=far_remaps+[('/odom_world','/state_estimation'),('/terrain_cloud','/terrain_map_ext'),
                                             ('/scan_cloud','/registered_scan'),('/terrain_local_cloud','/terrain_map')], output='screen'))
-            actions.append(Node(package='graph_decoder', executable='graph_decoder', name='graph_decoder', parameters=[parameters['graph_decoder']], output='screen'))
-    if stage == 'far' and profile['recording']['enabled']:
+            if not room:
+                actions.append(Node(package='graph_decoder', executable='graph_decoder', name='graph_decoder', parameters=[parameters['graph_decoder']], output='screen'))
+    if not room and stage == 'far' and profile['recording']['enabled']:
         recording = profile['recording']
         actions.append(Node(package='go2_navigation_bridge', executable='nav_drift.py', name='manual_drift_recorder',
                             arguments=['--config', get('profile_path'), '--until-shutdown', '--sensor-offset-x', str(offsets[0]),
@@ -131,6 +147,8 @@ def _stack(context):
 #   DeclareLaunchArgument('sensor_offset_y', default_value=''), OpaqueFunction(function=_stack)])`.
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('room_navigation', default_value='false'),
+        DeclareLaunchArgument('room_mapping', default_value='false'),
         DeclareLaunchArgument('stage',default_value='localization'),
         DeclareLaunchArgument('rviz',default_value='false'),
         DeclareLaunchArgument('observe_only',default_value='false'),

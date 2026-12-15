@@ -222,12 +222,21 @@ class NavigationBridge(Node):
             self.create_subscription(DiagnosticArray, '/far/planner_status', self.far_status, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),event_callbacks=_SUB_EVENTS)
         if not self.local_route:
             self.create_subscription(String, '/go2/navigation/planner_heartbeat', self.active, 1,event_callbacks=_SUB_EVENTS)
-        self.create_subscription(PointStamped, '/goal_point' if self.far_route else '/way_point', self.goal, 1,event_callbacks=_SUB_EVENTS)
+        self.room = None
+        extra_topics = ()
+        if self.declare_parameter('room_navigation', False, descriptor=immutable).value:
+            if not self.far_route:
+                raise ValueError('Room navigation requires FAR')
+            from room_route import RoomRoute, TOPICS
+            self.room = RoomRoute(self)
+            extra_topics = TOPICS
+        else:
+            self.create_subscription(PointStamped, '/goal_point' if self.far_route else '/way_point', self.goal, 1,event_callbacks=_SUB_EVENTS)
         self.create_service(Trigger, '/go2/mission/cancel_navigation', self.cancel)
         self.create_service(Trigger, '/go2/mission/invalidate_navigation_goal', self.invalidate_goal)
         self.create_service(Trigger, '/go2/mission/resume_navigation', self.resume)
         self.gate.observe('stop', True, time.monotonic())
-        self.graph_snapshot = GraphSnapshot(self.get_publishers_info_by_topic, self.graph_check_period)
+        self.graph_snapshot = GraphSnapshot(self.get_publishers_info_by_topic, self.graph_check_period, extra_topics=extra_topics)
         self.create_timer(self.tick_period, self.tick)
         self.get_logger().info('NAV request adapter mode=' + mode + '; no locomotion/Sport ownership')
 
@@ -571,6 +580,7 @@ class NavigationBridge(Node):
     #   `self.typed_ready_pub.publish`, `self.ready_pub.publish`, `self.cmd_pub.publish` on the
     #   owned/configured resources.
     def tick(self):
+        room = getattr(self, 'room', None)
         tick_started_ns=time.monotonic_ns()
         self.tick_gap_s=(tick_started_ns-(self.last_tick_started_ns or tick_started_ns))/1e9
         self.last_tick_started_ns=tick_started_ns
@@ -605,6 +615,8 @@ class NavigationBridge(Node):
                 x, y, _ = pair.vehicle.position
                 qx,qy,qz,qw=pair.vehicle.quaternion
                 yaw=math.atan2(2*(qw*qz+qx*qy),1-2*(qy*qy+qz*qz))
+                if room and room.yaw is not None:
+                    room.error = math.remainder(room.yaw-yaw, 2*math.pi)
                 stopped=self.stopped_observed
                 if stopped is not None and not 0<=now-stopped<=self.gate.command_timeout:stopped=None
                 was_finished=self.goals.state=='SUCCEEDED'
@@ -668,6 +680,9 @@ class NavigationBridge(Node):
         if self.active_hint and self.gate.goal_received:
             self.goals.active()
         localization_valid=self.gate.localization_ready(now)
+        if room:
+            room.update(localization_valid and self.goal_tf_valid, self.graph_snapshot)
+            localization_valid = localization_valid and bool(room.epoch)
         if self.gate.goal_invalidated:
             self.gate.goal_invalidated=False
             self.goals.finish('LOCALIZATION_LOST',now)
@@ -720,7 +735,7 @@ class NavigationBridge(Node):
             value, enabled = (0.,0.,0.), False
         age = (now - self.gate.request_received + self.gate.request_header_age) if value != (0.,0.,0.) else 0.
         observed_ns=time.monotonic_ns()
-        envelope=dict(observed_ns=observed_ns, session_id=self.session, navigation_ready=self.gate.localization_ready(now), perception_ready=self.mission_health.valid(observed_ns, self.session), command_enabled=enabled, command=list(value), command_age_s=age)
+        envelope=dict(observed_ns=observed_ns, session_id=self.session, navigation_ready=localization_valid if room else self.gate.localization_ready(now), perception_ready=self.mission_health.valid(observed_ns, self.session), command_enabled=enabled, command=list(value), command_age_s=age)
         self.typed_ready_pub.publish(NavigationReadiness(**envelope))
         ready = String(data=json.dumps(envelope))
         self.ready_pub.publish(ready)
@@ -733,7 +748,7 @@ class NavigationBridge(Node):
         if now - self.last_status_publish < self.status_period:
             return
         self.last_status_publish = now
-        self.status_pub.publish(String(data=json.dumps(dict(local_plan=dict(self.path_evidence.results) if self.path_evidence else None, localization_batch=getattr(self,'localization_batch',{}), input_timing=self.input_timing.snapshot(), callback_timing=dict(tick_gap_s=self.tick_gap_s,pre_status_work_s=(time.monotonic_ns()-tick_started_ns)/1e9,pairing_work_s=getattr(self,'pairing_work_s',None)), observed_ns=time.monotonic_ns(), goal=self.goals.snapshot(now), session_id=self.session, input_mode=self.gate.mode, navigation_ready=self.gate.localization_ready(now), localization_recovery_good=self.gate.recovery.good if self.gate.recovery else None, path_recovery=self.path_recovery_state, path_recovery_since=self.path_recovery.since, command_enabled=enabled, cancel_latched=self.gate.cancelled, far_cancel_pending=self.far_cancel_pending or self.far_cancel_future is not None, new_goal_required=self.gate.mode=="stack" and not self.gate.goal_received, block_reason=self.gate.block_reason, tf_error=self.tf_error, tf_pair=self.pairing.snapshot(self.get_clock().now().nanoseconds), health_ages={name: None if stamp is None else now-stamp for name,stamp in self.gate.health.items()}, odom_frame=self.last_odom_frame, requested_command=list(self.gate.request_unscaled), command_scale=self.gate.request_scale, command=list(value), base_locked=self.mission_health.base_locked, return_request_ns=self.mission_health.return_request_ns))))
+        self.status_pub.publish(String(data=json.dumps(dict(local_plan=dict(self.path_evidence.results) if self.path_evidence else None, localization_batch=getattr(self,'localization_batch',{}), input_timing=self.input_timing.snapshot(), callback_timing=dict(tick_gap_s=self.tick_gap_s,pre_status_work_s=(time.monotonic_ns()-tick_started_ns)/1e9,pairing_work_s=getattr(self,'pairing_work_s',None)), observed_ns=time.monotonic_ns(), goal=self.goals.snapshot(now), session_id=self.session, input_mode=self.gate.mode, navigation_ready=localization_valid if room else self.gate.localization_ready(now), **(dict(room=room.status()) if room else {}), localization_recovery_good=self.gate.recovery.good if self.gate.recovery else None, path_recovery=self.path_recovery_state, path_recovery_since=self.path_recovery.since, command_enabled=enabled, cancel_latched=self.gate.cancelled, far_cancel_pending=self.far_cancel_pending or self.far_cancel_future is not None, new_goal_required=self.gate.mode=="stack" and not self.gate.goal_received, block_reason=self.gate.block_reason, tf_error=self.tf_error, tf_pair=self.pairing.snapshot(self.get_clock().now().nanoseconds), health_ages={name: None if stamp is None else now-stamp for name,stamp in self.gate.health.items()}, odom_frame=self.last_odom_frame, requested_command=list(self.gate.request_unscaled), command_scale=self.gate.request_scale, command=list(value), base_locked=self.mission_health.base_locked, return_request_ns=self.mission_health.return_request_ns))))
 
 ## @brief Spin the gated navigation bridge with explicit signal handling and bounded passive DDS
 #   cleanup.
