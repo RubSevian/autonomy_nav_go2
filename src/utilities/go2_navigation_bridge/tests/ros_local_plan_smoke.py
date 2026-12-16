@@ -136,7 +136,8 @@ def exercise(node, bridge, process):
         if not samples or bool(moving) != expected_motion or accepted != expected_motion:
             raise RuntimeError(f'{case}: samples={samples}, bridge={bridge.path_evidence.results}')
         if bridge.room and expected_motion:
-            assert any(.01 < row[2] <= .45001 for row in samples), samples
+            # The straight route must ignore the deliberately nonzero goal yaw.
+            assert all(abs(row[2]) < .01 for row in samples), samples
         cases.append(dict(case=case, samples=len(samples), nonzero=moving, bridge_path=accepted))
 
     try:

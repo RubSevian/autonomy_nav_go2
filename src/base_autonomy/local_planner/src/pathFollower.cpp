@@ -791,6 +791,8 @@ int main(int argc, char** argv)
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr subNavigationActive;
   // Optional heading belongs to one exact FAR goal, never to the next route.
   const bool roomHeading = nh->declare_parameter<bool>("roomHeading", false);
+  // Keep the stamped route check even for position-only room goals.
+  const bool roomAlignYaw = roomHeading && nh->declare_parameter<bool>("roomAlignYaw", false);
   using GoalPose = geometry_msgs::msg::PoseStamped;
   GoalPose::ConstSharedPtr roomPose;
   rclcpp::Subscription<GoalPose>::SharedPtr subHeading;
@@ -1144,7 +1146,7 @@ int main(int argc, char** argv)
 
       // Preserve the planner's XY direction and stop gates. Align during
       // approach only, never on a revoked/singleton path or after arrival.
-      if (roomHeading && !narrowRequired && dis > stopDisThre) {
+      if (roomAlignYaw && !narrowRequired && dis > stopDisThre) {
         const auto &p = roomPose->pose.position;
         const double range = std::hypot(p.x - vehicleX, p.y - vehicleY);
         if (range < 1.0 && range > stopDisThre) {
